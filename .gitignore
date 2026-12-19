@@ -12,3 +12,4 @@ _legacy/
 
 .vercel
 .env*
+!.env.example
