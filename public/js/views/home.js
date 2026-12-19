@@ -70,8 +70,9 @@ function student(ctx, d) {
     <div class="card"><div class="card-head"><h3>${icon('award')} Certificate</h3></div>
       ${d.cert ? html`<div class="row between"><div><b>${d.cert.name_on_certificate}</b><div class="small muted">${d.cert.certificate_no}</div></div>${badge(d.cert.status)}</div>
         ${d.cert.status !== 'pending' ? html`<a class="btn primary block" style="margin-top:12px" href="/api/certificates/${d.cert.id}/pdf" target="_blank" rel="noopener">${icon('download')} Download your certificate</a>`
-          : html`<p class="small muted" style="margin-top:10px">${icon('clock', 'sm')} Generated and awaiting final approval by the school.</p>`}`
-        : html`<div class="stack tight small">${s.reasons.length ? s.reasons.map((r) => html`<div class="row muted">${icon('x', 'sm')} ${r}</div>`) : html`<div class="row" style="color:var(--ok)">${icon('check', 'sm')} All requirements met — your certificate is being generated.</div>`}
+          : html`<p class="small muted" style="margin-top:10px">${icon('lock', 'sm')} Your certificate is ready and waiting for the school's approval. You'll be notified the moment you can view and download it.</p>`}`
+        : html`<div class="stack tight small">${s.reasons.length ? s.reasons.map((r) => html`<div class="row muted">${icon('x', 'sm')} ${r}</div>`) : html`<div class="row" style="color:var(--ok)">${icon('check', 'sm')} All requirements met. Your certificate is being prepared.</div>`}
+          ${s.reasons.length ? html`<p class="tiny muted">${icon('lock', 'sm')} Your certificate is prepared automatically when you finish, and unlocks once the school approves it.</p>` : ''}
           <div class="divider"></div><div class="muted">Name on certificate: <b style="color:var(--text)">${s.certificate_name}</b></div></div>`}</div>
   </div>`);
   acts(ctx.el, {
@@ -118,6 +119,7 @@ function receptionist(ctx, d) {
       ${stat('Payments to verify', d.pending.length, { ic: 'wallet', href: '/payments?status=pending', tone: d.pending.length ? 'alert' : '' })}
       ${stat('Recorded by me today', naira(d.mine.total), { sub: `${d.mine.n} entr${d.mine.n === 1 ? 'y' : 'ies'}`, ic: 'receipt' })}
     </div>
+    ${certBanner(d.pending_certs)}
     ${d.bank?.n ? html`<a class="callout warn" href="#/payments?tab=bank" style="text-decoration:none">${icon('bank')}<div class="grow"><b>${d.bank.n} bank credit${d.bank.n === 1 ? '' : 's'} (${naira(d.bank.total)}) arrived without a Student ID.</b> Tap to assign ${d.bank.n === 1 ? 'it' : 'them'} to the right student.</div></a>` : ''}
     <div class="grid lg-g3">
       <div class="card pad0"><div class="card-head" style="padding:14px 16px 0"><h3>Payments awaiting confirmation</h3><a class="small" href="#/payments?status=pending">All</a></div>
@@ -135,6 +137,9 @@ const quickActs = (ctx) => ({
   recordPayment: async () => { const m = await import('./payments.js'); if (await m.recordPayment()) ctx.reload(); },
   schedule: async () => { const m = await import('./sessions.js'); if (await m.scheduleLesson()) ctx.reload(); },
 });
+
+/** Prompt for staff who can approve: certificates of students who finished training. */
+const certBanner = (n) => (+n && can('certificates.approve') ? html`<a class="callout ok" href="#/certificates?tab=pending" style="text-decoration:none">${icon('award')}<div class="grow"><b>${n} certificate${+n === 1 ? '' : 's'} ready for approval.</b> ${+n === 1 ? 'A student has' : 'Students have'} finished training. Check the name and approve so they can download it.</div>${icon('chevron')}</a>` : '');
 
 // ═════════ Admin ═════════
 function opsStats(n) {
@@ -158,6 +163,7 @@ function admin(ctx, d) {
       <button class="btn lg" data-act="recordPayment">${icon('wallet')} Record payment</button>
       <button class="btn lg" data-act="schedule">${icon('calendar')} Schedule lesson</button>
     </div>
+    ${certBanner(d.n.pending_certs)}
     ${opsStats(d.n)}
     <div class="card pad0"><div class="card-head" style="padding:14px 16px 0"><h3>Today's lessons</h3><a class="small" href="#/sessions">Schedule</a></div>
       <div class="list">${d.today.length ? d.today.map((t) => lessonRow(t, { showInstructor: true })) : empty('No lessons today', '', 'calendar')}</div></div>
@@ -175,6 +181,7 @@ function ceo(ctx, d) {
     <div class="page-head" style="margin-bottom:0"><div><p class="muted" style="margin:0">${greet()},</p><h1>${first(S.me.full_name)}</h1></div>
       <a class="btn sm" href="#/reports">${icon('download')} Reports</a></div>
     ${installCard()}
+    ${certBanner(n.pending_certs)}
     ${alerts ? html`<a class="callout bad" href="#/oversight">${icon('shield')}<div class="grow"><b>Needs your attention:</b> ${[d.approvals && `${d.approvals} approval${d.approvals > 1 ? 's' : ''}`, d.flags && `${d.flags} flagged payment${d.flags > 1 ? 's' : ''}`, d.disputes && `${d.disputes} disputed lesson${d.disputes > 1 ? 's' : ''}`].filter(Boolean).join(' · ')}</div>${icon('chevron')}</a>` : ''}
     <div class="grid md-g2">
       <div class="stat hero"><span class="ico">${icon('wallet', 'sm')}</span><div class="lbl">Revenue this month</div><div class="val" style="font-size:30px">${naira(n.revenue_month)}</div>

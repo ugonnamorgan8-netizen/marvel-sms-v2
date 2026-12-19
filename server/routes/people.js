@@ -146,6 +146,8 @@ router.put('/students/:id', requirePerm('students.manage'), h(async (req, res) =
        WHERE user_id=$1`,
       [sid, f.certificate_name || f.full_name, f.gender, f.dob, f.address, f.next_of_kin, f.next_of_kin_phone,
        f.license_class, f.dssp_ref, f.instructor_id, f.notes, f.start_date]);
+    // A certificate still waiting for approval always shows the student's current registered name.
+    await c.query(`UPDATE certificates SET name_on_certificate=$2 WHERE student_id=$1 AND status='pending'`, [sid, f.certificate_name || f.full_name]);
     if (courseChanged) {
       const course = await c.one('SELECT * FROM courses WHERE id = $1', [f.course_id]);
       if (!course) throw bad('Course not found');
@@ -181,6 +183,7 @@ router.post('/students/:id/status', requirePerm('students.manage'), h(async (req
     if (account) await c.query(`UPDATE users SET status = $2, token_version = token_version + 1 WHERE id = $1 AND role = 'student'`, [sid, account]);
     await audit.log(req, 'student.status_changed', 'student', sid, { training_status, account }, c);
   });
+  if (training_status === 'completed') await require('../certs').autoIssue(sid);
   res.json({ ok: true });
 }));
 

@@ -101,8 +101,8 @@ The same code also runs as a normal server: `npm start` → `server/index.js`.
 | Role | Dashboard & powers |
 |---|---|
 | **CEO / Supervisor** | Revenue, outstanding fees, bank reconciliation, approvals, the **Oversight** console, staff activity, every report, and business settings (fees, bank account, controls). |
-| **Admin** | Day-to-day operations: students, lessons, payments, CBT, certificates, and staff (receptionists and instructors). Can't approve their own sensitive actions. |
-| **Receptionist** | Register students, record and confirm payments, schedule lessons, record expenses, and print the day-close report. Clocks in and out. |
+| **Admin** | Day-to-day operations: students, lessons, payments, CBT, certificate approval, and staff (receptionists and instructors). Can't approve their own sensitive actions. |
+| **Receptionist** | Register students, record and confirm payments, schedule lessons, approve certificates, record expenses, and print the day-close report. Clocks in and out. |
 | **Instructor (driver)** | Today's lessons, their assigned students with progress, lesson completion notes and ratings, CBT question bank. Clocks in and out. |
 | **Student** | Progress ring and countdown, next lesson, balance, the school bank account with "I've paid" upload, receipts, CBT exams, and certificate status. |
 | **Developer** | System health, Neon storage, error log, sign-in log, maintenance mode, backups, and audit-trail verification. Has **no** financial powers, and all developer actions show up in the CEO's audit trail. |
@@ -111,7 +111,8 @@ Nobody can sign up publicly. The office creates accounts and hands out one-time 
 
 ## Certificates
 
-* **Automatic:** when a student completes every requirement, their certificate is generated straight away. Requirements are: verified lessons done, final CBT passed, and a zero balance. Generation triggers on the last lesson confirmation, the CBT pass, the payment that clears the balance, or an approved discount. The CEO approves it with one tap, or can turn on **Settings → Controls → Issue certificates automatically**.
+* **Automatic, nothing to type:** when a student finishes training (verified lessons done, final CBT passed, zero balance), their certificate is prepared straight away. It uses the **name on certificate from registration** and the **date they finished**. Generation triggers on the last lesson confirmation, the CBT pass, the payment that clears the balance, an approved discount, or the office marking training complete. A daily check catches anyone missed.
+* **Locked until approved:** the student sees that their certificate is ready but can't view or download it until the CEO, an admin, a receptionist or the developer approves it (**Certificates → Awaiting approval**, also prompted on their dashboards). Approvers are notified the moment a certificate is ready. While it waits, correcting the student's certificate name on their profile updates it; after approval the name is locked. Someone who compiled a certificate by hand can't approve it themselves (except the CEO). The CEO can skip approval with **Settings → Controls → Issue certificates automatically**.
 * **Your own design:** the CEO or the developer opens **Certificates → Design** and uploads the artwork as the background (A4, about 2480×1754 px). They upload a signature image if wanted, then drag the name, number, dates, QR code and signature into place. Fonts available are Great Vibes, Pinyon Script, Allura, Cinzel, Playfair SC, Helvetica and Times. **Preview PDF** shows the exact output.
 * **Versioned:** every save is a new version. Issued certificates keep the version they were made with. Design changes are audit-logged, and the CEO is alerted if the developer changes one.
 * **Verifiable:** every certificate has a QR code linking to `/verify/<code>`. Anyone (an employer, the FRSC) can confirm it is genuine. The page shows only the name, course, number and date.

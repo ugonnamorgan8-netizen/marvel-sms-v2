@@ -1,7 +1,7 @@
 // Daily housekeeping. Runs at most once per day (Lagos time), triggered lazily by traffic and an
 // hourly timer — this works on free hosting where the process sleeps, and avoids keeping Neon awake.
 const db = require('./db');
-const { getSettings, setSetting, notify } = require('./services');
+const { getSettings, setSetting, notify, studentSummaries, eligibility } = require('./services');
 const audit = require('./audit');
 
 let running = false;
@@ -34,6 +34,10 @@ async function runDaily(d) {
   const out = {};
 
   // 0. Housekeeping: idempotency keys only need to outlive offline replays.
+  // Safety net: any student who has met every requirement but has no certificate yet gets one prepared now.
+  const ready = await studentSummaries(`sp.training_status NOT IN ('withdrawn','certified') AND NOT EXISTS (SELECT 1 FROM certificates x WHERE x.student_id = u.id)`);
+  out.certificates_prepared = 0;
+  for (const s of ready) if (eligibility(s).eligible && (await require('./certs').autoIssue(s.id))) out.certificates_prepared++;
   out.messages_pruned = (await db.query(`UPDATE outbound_messages SET body='', title='' WHERE created_at < now() - interval '90 days' AND body <> ''`)).rowCount;
   out.rate_limits_pruned = (await db.query(`DELETE FROM rate_limits WHERE reset_at < now() - interval '1 day'`)).rowCount;
   out.idempotency_pruned = (await db.query(`DELETE FROM idempotency_keys WHERE created_at < now() - interval '14 days'`)).rowCount;

@@ -2,19 +2,20 @@ import { html, raw, icon, get, post, put, naira, dateShort, badge, table, field,
 import { S, can } from '../state.js';
 
 export async function list(ctx) {
-  const tab = ctx.query.tab || 'compile';
-  const d = await get('/certificates');
+  const d = await get('/certificates', { fresh: true });
   if (!ctx.isCurrent()) return;
   const eligible = d.candidates.filter((c) => c.eligible);
   const pending = d.certificates.filter((c) => c.status === 'pending');
+  const done = d.certificates.filter((c) => c.status !== 'pending');
   const ceo = can('certificates.approve');
+  const tab = ctx.query.tab || (pending.length || !done.length ? 'pending' : 'issued');
   const T = (k, l) => html`<a href="#/certificates?tab=${k}" class="${tab === k ? 'on' : ''}">${l}</a>`;
   ctx.el.innerHTML = String(html`
-    <div class="page-head"><div><h1>Certificates</h1><p>${eligible.length} eligible · ${pending.length} awaiting approval · ${d.certificates.length} compiled</p></div>
+    <div class="page-head"><div><h1>Certificates</h1><p>${pending.length} awaiting approval · ${done.length} issued · ${d.candidates.length - eligible.length} still in training</p></div>
       <div class="row wrap">${can('certificates.design') ? html`<a class="btn" href="#/certificates/design">${icon('palette')} Design</a>` : ''}<button class="btn" data-act="pdf">${icon('download')} Name list (PDF)</button></div></div>
-    <div class="callout small">${icon('sparkles')}<div>Certificates are generated automatically the moment a student completes every requirement${ceo ? ' — you approve them here' : ''}. Use Compile only for students who finished before this was switched on.</div></div>
-    <div class="tabs">${T('compile', `Compile (${eligible.length})`)}${T('issued', `Compiled (${d.certificates.length})`)}${T('progress', 'Not yet eligible')}</div>
-    <div id="body">${tab === 'compile' ? compile(eligible) : tab === 'issued' ? issued(d.certificates, ceo) : progress(d.candidates.filter((c) => !c.eligible))}</div>`);
+    <div class="callout small">${icon('sparkles')}<div>Nothing to design or type. When a student finishes training (all lessons, final CBT passed, nothing owed), their certificate is prepared automatically with the name from registration and the date they finished. Students can only view and download it once it has been approved here.</div></div>
+    <div class="tabs">${T('pending', `Awaiting approval (${pending.length})`)}${T('issued', `Issued (${done.length})`)}${T('progress', 'In training')}${eligible.length ? T('compile', `Missed (${eligible.length})`) : ''}</div>
+    <div id="body">${tab === 'compile' ? compile(eligible) : tab === 'pending' ? issued(pending, ceo, 'No certificates waiting. New ones appear here automatically when a student finishes training.') : tab === 'issued' ? issued(done, ceo, 'No certificates issued yet') : progress(d.candidates.filter((c) => !c.eligible))}</div>`);
 
   const sel = () => [...ctx.el.querySelectorAll('.pick:checked')].map((x) => +x.value);
   ctx.el.addEventListener('change', (e) => {
@@ -26,7 +27,7 @@ export async function list(ctx) {
     pdf: () => openDoc('/certificates/names.pdf'),
     compile: async () => {
       const ids = sel();
-      if (!(await confirmBox('Compile certificates?', `Certificate numbers will be issued for ${ids.length} student(s) using their "name on certificate". ${ceo ? '' : 'The CEO then approves them.'}`, { ok: 'Compile' }))) return;
+      if (!(await confirmBox('Compile certificates?', `Certificate numbers will be issued for ${ids.length} student(s) using their "name on certificate". They then need approval.`, { ok: 'Compile' }))) return;
       const r = await post('/certificates/compile', { student_ids: ids });
       toast(`${r.created} certificate(s) compiled`, 'ok');
       location.hash = '#/certificates?tab=issued';
@@ -40,7 +41,7 @@ export async function list(ctx) {
     },
     approve: async (t) => {
       const c = d.certificates.find((x) => x.id === +t.dataset.id);
-      if (!(await confirmBox('Approve certificate?', `${c.name_on_certificate} · ${c.certificate_no}. The student will be notified and marked as certified.`, { ok: 'Approve', tone: 'ok' }))) return;
+      if (!(await confirmBox('Approve certificate?', `Check the spelling: "${c.name_on_certificate}" (${c.certificate_no}). Once approved the name can't be changed; the student is notified and can view and download it.`, { ok: 'Approve', tone: 'ok' }))) return;
       await post(`/certificates/${c.id}/approve`);
       toast('Approved', 'ok'); ctx.reload();
     },
@@ -62,18 +63,18 @@ function compile(rows) {
     ], rows)}</div>`;
 }
 
-function issued(rows, ceo) {
+function issued(rows, ceo, emptyMsg) {
   return html`<div class="card pad0">${table([
     { label: 'Certificate', primary: true, render: (c) => html`<div><b>${c.name_on_certificate}</b><div class="tiny muted">${c.certificate_no} · ${c.student_code}</div></div>` },
     { label: 'Course', render: (c) => c.course_name || '—' },
-    { label: 'Compiled', render: (c) => `${dateShort(c.created_at)} · ${c.compiled_by_name || ''}` },
+    { label: 'Finished training', render: (c) => html`${dateShort(c.completed_on || c.created_at)}<div class="tiny muted">${c.compiled_by_name ? 'Compiled by ' + c.compiled_by_name : 'Prepared automatically'}</div>` },
     { label: 'Status', render: (c) => html`${badge(c.status)}${c.approved_by_name ? html`<div class="tiny muted">by ${c.approved_by_name}</div>` : ''}` },
     { label: '', render: (c) => html`<div class="row wrap" style="gap:4px;justify-content:flex-end">
-      ${c.status === 'pending' ? html`<button class="btn xs" data-act="rename" data-id="${c.id}">Edit name</button>${ceo ? html`<button class="btn xs ok" data-act="approve" data-id="${c.id}">Approve</button>` : html`<span class="tiny muted">Awaiting CEO</span>`}` : ''}
+      ${c.status === 'pending' ? html`<button class="btn xs" data-act="rename" data-id="${c.id}">Edit name</button>${ceo ? html`<button class="btn xs ok" data-act="approve" data-id="${c.id}">Approve</button>` : html`<span class="tiny muted">Awaiting approval</span>`}` : ''}
       <button class="btn xs" data-act="view" data-id="${c.id}">${icon(c.status === 'pending' ? 'eye' : 'download', 'sm')} ${c.status === 'pending' ? 'Preview' : 'PDF'}</button>
       ${c.status === 'approved' ? html`<button class="btn xs" data-act="status" data-s="printed" data-id="${c.id}">Mark printed</button>` : ''}
       ${['approved', 'printed'].includes(c.status) ? html`<button class="btn xs" data-act="status" data-s="collected" data-id="${c.id}">Collected</button>` : ''}</div>` },
-  ], rows, { emptyMsg: 'No certificates compiled yet' })}</div>`;
+  ], rows, { emptyMsg })}</div>`;
 }
 
 function progress(rows) {

@@ -56,7 +56,7 @@ async function instructor(u) {
 }
 
 async function receptionist(u) {
-  const [today, pending, mine, counts, att, bank] = await Promise.all([
+  const [today, pending, mine, counts, att, bank, certs] = await Promise.all([
     todaysSessions(),
     db.many(`SELECT p.id, p.amount, p.method, p.created_at, p.flags, p.submitted_by, u.full_name AS student_name FROM payments p JOIN users u ON u.id=p.student_id WHERE p.status='pending' ORDER BY p.created_at LIMIT 8`),
     db.one(`SELECT count(*) AS n, COALESCE(sum(amount),0) AS total FROM payments WHERE submitted_by=$1 AND ${LOCAL_DAY('created_at')} = ${TODAY}`, [u.id]),
@@ -65,8 +65,9 @@ async function receptionist(u) {
               FROM users u JOIN student_profiles sp ON sp.user_id=u.id`),
     attendance(u.id),
     db.one(`SELECT count(*)::int AS n, COALESCE(sum(amount),0) AS total FROM bank_alerts WHERE status='unmatched'`),
+    db.one(`SELECT count(*)::int AS n FROM certificates WHERE status='pending'`),
   ]);
-  return { role: 'receptionist', today, pending, mine, counts, attendance: att, bank };
+  return { role: 'receptionist', today, pending, mine, counts, attendance: att, bank, pending_certs: certs.n };
 }
 
 async function opsNumbers() {

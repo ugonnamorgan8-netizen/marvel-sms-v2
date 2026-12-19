@@ -258,7 +258,10 @@ router.put('/certificates/:id', requirePerm('certificates.manage'), h(async (req
   const before = await db.one(`SELECT * FROM certificates WHERE id=$1`, [cid]);
   if (!before) throw notFound('Certificate');
   if (before.status !== 'pending') throw bad('Approved certificates cannot be renamed');
-  await db.query(`UPDATE certificates SET name_on_certificate=$2 WHERE id=$1`, [cid, name]);
+  await db.tx(async (c) => {
+    await c.query(`UPDATE certificates SET name_on_certificate=$2 WHERE id=$1`, [cid, name]);
+    await c.query(`UPDATE student_profiles SET certificate_name=$2 WHERE user_id=$1`, [before.student_id, name]);
+  });
   await audit.log(req, 'certificate.renamed', 'certificate', cid, { from: before.name_on_certificate, to: name });
   res.json({ ok: true });
 }));
@@ -266,11 +269,15 @@ router.put('/certificates/:id', requirePerm('certificates.manage'), h(async (req
 router.post('/certificates/:id/approve', requirePerm('certificates.approve'), h(async (req, res) => {
   const cid = id(req.params.id);
   await db.tx(async (c) => {
-    const r = await c.one(`UPDATE certificates SET status='approved', approved_by=$2, approved_at=now() WHERE id=$1 AND status='pending' RETURNING *`, [cid, req.user.id]);
-    if (!r) throw bad('Certificate is not pending');
+    const cur = await c.one(`SELECT status, compiled_by FROM certificates WHERE id=$1 FOR UPDATE`, [cid]);
+    if (!cur) throw notFound('Certificate');
+    if (cur.status !== 'pending') throw bad('This certificate has already been approved');
+    if (cur.compiled_by === req.user.id && req.user.role !== 'ceo') throw forbidden('You compiled this certificate, so another staff member must approve it');
+    const r = await c.one(`UPDATE certificates SET status='approved', approved_by=$2, approved_at=now() WHERE id=$1 RETURNING *`, [cid, req.user.id]);
     await c.query(`UPDATE student_profiles SET training_status='certified' WHERE user_id=$1`, [r.student_id]);
     await audit.log(req, 'certificate.approved', 'certificate', cid, { certificate_no: r.certificate_no, name: r.name_on_certificate }, c);
-    await notify({ user: r.student_id }, { title: 'Your certificate is approved', body: `Certificate ${r.certificate_no} has been approved. You can download a copy and collect the original from the office.`, kind: 'info', link: '#/' }, c);
+    await notify({ user: r.student_id }, { title: 'Your certificate is approved', body: `Certificate ${r.certificate_no} has been approved. You can now view and download it, and collect the original from the office.`, kind: 'certificate', link: '#/' }, c);
+    if (req.user.role !== 'ceo') await notify({ role: 'ceo' }, { title: 'Certificate approved', body: `${req.user.full_name} approved certificate ${r.certificate_no} (${r.name_on_certificate}).`, kind: 'info', link: '#/certificates', by: req.user.id }, c);
   });
   res.json({ ok: true });
 }));

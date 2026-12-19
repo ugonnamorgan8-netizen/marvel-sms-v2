@@ -2,7 +2,7 @@ import { html, icon, get, post, ago, dateTime, field, modal, acts, toast, empty,
 import { S, can, go } from '../state.js';
 import { updateBadges } from '../app.js';
 
-const KIND_ICON = { payment: ['wallet', 'ok'], session: ['calendar', 'brand'], exam: ['exam', 'brand'], alert: ['alert', 'bad'], system: ['code', 'warn'], info: ['bell', ''] };
+const KIND_ICON = { payment: ['wallet', 'ok'], session: ['calendar', 'brand'], exam: ['exam', 'brand'], certificate: ['award', 'ok'], alert: ['alert', 'bad'], system: ['code', 'warn'], info: ['bell', ''] };
 
 export async function inbox(ctx) {
   const tab = ctx.query.tab || 'inbox';

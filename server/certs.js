@@ -176,9 +176,9 @@ function certData(c, req, signatory) {
   const fmt = (d) => (d ? new Date(String(d).length === 10 ? d + 'T12:00:00' : d).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Africa/Lagos' }) : '');
   return {
     name: c.name_on_certificate, course: c.course_name || 'driver training', certificate_no: c.certificate_no, student_code: c.student_code,
-    date: fmt(c.approved_at || c.created_at), completed: fmt(c.completed_on || c.created_at), signatory: c.approved_by_name || signatory || 'Director',
+    date: fmt(c.completed_on || c.created_at), completed: fmt(c.completed_on || c.created_at), signatory: c.approved_by_name || signatory || 'Director',
     verify_url: c.verify_code ? `${publicBase(req)}/verify/${c.verify_code}` : null,
-    ...dateParts(c.approved_at || c.created_at), instructor: c.instructor_name || '',
+    ...dateParts(c.completed_on || c.created_at), instructor: c.instructor_name || '', // the day training was finished
   };
 }
 
@@ -207,11 +207,11 @@ async function autoIssue(studentId) {
       if (auto) await c.query(`UPDATE student_profiles SET training_status='certified' WHERE user_id=$1`, [s.id]);
       await audit.log(null, 'certificate.auto_generated', 'certificate', r.id, { student_id: s.id, certificate_no: no, auto_approved: auto }, c);
       if (auto) {
-        await notify({ user: s.id }, { title: 'Your certificate is ready', body: `Congratulations! Certificate ${no} has been issued. Download your copy from your dashboard.`, kind: 'info', link: '#/' }, c);
-        await notify({ roles: ['ceo', 'admin'] }, { title: 'Certificate issued', body: `${s.full_name} completed training and was issued ${no}.`, kind: 'info', link: '#/certificates' }, c);
+        await notify({ user: s.id }, { title: 'Your certificate is ready', body: `Congratulations! Certificate ${no} has been issued. Download your copy from your dashboard.`, kind: 'certificate', link: '#/' }, c);
+        await notify({ roles: ['ceo', 'admin', 'receptionist'] }, { title: 'Certificate issued', body: `${s.full_name} completed training and was issued ${no}.`, kind: 'certificate', link: '#/certificates' }, c);
       } else {
-        await notify({ user: s.id }, { title: 'Training complete', body: 'Your certificate has been generated and is awaiting final approval by the school.', kind: 'info', link: '#/' }, c);
-        await notify({ role: 'ceo' }, { title: 'Certificate awaiting approval', body: `${s.full_name} has met every requirement. Their certificate ${no} is ready for your approval.`, kind: 'alert', link: '#/certificates' }, c);
+        await notify({ user: s.id }, { title: 'Training complete', body: 'Congratulations! Your certificate has been prepared and will be available to view and download once the school approves it.', kind: 'certificate', link: '#/' }, c);
+        await notify({ roles: ['ceo', 'admin', 'receptionist'] }, { title: 'Certificate awaiting approval', body: `${s.full_name} has completed training. Certificate ${no} is ready; check the name and approve it.`, kind: 'certificate', link: '#/certificates' }, c);
       }
       return r;
     });
