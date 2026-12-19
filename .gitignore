@@ -9,3 +9,6 @@ dist/
 build/
 _legacy/
 .continue/
+
+.vercel
+.env*
