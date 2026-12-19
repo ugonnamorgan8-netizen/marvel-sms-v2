@@ -61,6 +61,7 @@ api.use((req, res, next) => {
   }
   next();
 });
+api.use((_req, _res, next) => { require('./pdfkit').ready.then(() => next(), next); }); // PDF library ready (instant after first load)
 api.use(loadUser);
 api.get('/health', async (_req, res) => {
   try {

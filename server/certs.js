@@ -3,7 +3,7 @@
 const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
-const PDFDocument = require('pdfkit');
+const pk = require('./pdfkit'); // see pdfkit.js (ESM-safe loader)
 const QRCode = require('qrcode');
 const db = require('./db');
 const audit = require('./audit');
@@ -104,7 +104,7 @@ function publicBase(req) {
 async function render(res, { template, data, school, filename, watermark }) {
   const layout = template?.layout ? cleanLayout(template.layout) : DEFAULT_LAYOUT;
   const [W, H] = PAGE[layout.orientation];
-  const doc = new PDFDocument({ size: 'A4', layout: layout.orientation, margin: 0, info: { Title: `Certificate ${data.certificate_no}`, Author: school.name } });
+  const doc = new pk.PDFDocument({ size: 'A4', layout: layout.orientation, margin: 0, info: { Title: `Certificate ${data.certificate_no}`, Author: school.name } });
   for (const [k, f] of Object.entries(FONTS)) if (f.file) doc.registerFont(k, path.join(FONT_DIR, f.file));
   const font = (k) => (FONTS[k]?.file ? k : FONTS[k]?.pdf || 'Helvetica');
 

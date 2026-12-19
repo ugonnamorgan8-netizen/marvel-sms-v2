@@ -1,5 +1,5 @@
 // Server-side PDF generation (receipts, statements, reports, certificates).
-const PDFDocument = require('pdfkit');
+const pk = require('./pdfkit'); // see pdfkit.js (ESM-safe loader)
 const path = require('path');
 const fs = require('fs');
 
@@ -12,7 +12,7 @@ const ngn = (n) => 'NGN ' + Number(n || 0).toLocaleString('en-NG', { minimumFrac
 const fmtDate = (d) => (d ? new Date(d).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'Africa/Lagos' }) : '—');
 
 function start(res, filename, opts = {}) {
-  const doc = new PDFDocument({ size: 'A4', margin: 40, bufferPages: true, ...opts });
+  const doc = new pk.PDFDocument({ size: 'A4', margin: 40, bufferPages: true, ...opts });
   res.setHeader('Content-Type', 'application/pdf');
   res.setHeader('Content-Disposition', `inline; filename="${filename.replace(/[^\w.-]/g, '_')}"`);
   doc.pipe(res);
