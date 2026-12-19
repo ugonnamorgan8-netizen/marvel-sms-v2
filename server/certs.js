@@ -122,7 +122,7 @@ async function render(res, { template, data, school, filename, watermark }) {
   doc.rect(0, 0, W, H).fill('#FFFFFF');
   if (bg) doc.image(bg, 0, 0, { width: W, height: H });
   else if (layout.frame === 'merit' && fs.existsSync(MERIT_BG)) doc.image(MERIT_BG, 0, 0, { width: W, height: H });
-  else if (layout.frame === 'classic') {
+  else if (layout.frame !== 'none') { // classic border (also the fallback if the bundled artwork is missing)
     doc.rect(18, 18, W - 36, H - 36).lineWidth(3).strokeColor('#D6246E').stroke();
     doc.rect(28, 28, W - 56, H - 56).lineWidth(0.8).strokeColor('#111827').stroke();
   }
