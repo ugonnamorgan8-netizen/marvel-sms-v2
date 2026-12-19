@@ -1,0 +1,8 @@
+.env
+.env.*
+!.env.example
+node_modules
+_legacy
+.continue
+*.log
+render.yaml

@@ -1,0 +1,34 @@
+# Render Blueprint — Marvel SMS (Node web service + Neon Postgres)
+services:
+  - type: web
+    name: marvel-sms
+    runtime: node
+    region: frankfurt          # same region as the Neon database (aws-eu-central-1) → ~1 ms queries
+    plan: starter              # "free" works too, but sleeps after 15 min idle (≈50 s cold start)
+    buildCommand: npm ci --omit=dev
+    startCommand: npm start
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL       # Neon branch "main", role marvel_app (least privilege), pooled connection string
+        sync: false
+      - key: MIGRATE_DATABASE_URL  # Neon branch "main", owner role — used only to migrate + grant
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: AUDIT_SECRET       # never change once set
+        generateValue: true
+      - key: PUBLIC_URL         # e.g. https://marvel-sms.onrender.com (used in certificate QR codes)
+        sync: false
+      - key: TRUST_PROXY
+        value: "1"
+      - key: BOOTSTRAP_DEV_USERNAME
+        value: dev
+      - key: BOOTSTRAP_DEV_PASSWORD
+        sync: false
+      - key: BOOTSTRAP_CEO_USERNAME
+        value: ceo
+      - key: BOOTSTRAP_CEO_PASSWORD
+        sync: false

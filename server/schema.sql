@@ -1,0 +1,488 @@
+-- Marvel Driving School Management System — Neon Postgres schema
+-- Idempotent: safe to run on every boot (CREATE ... IF NOT EXISTS / OR REPLACE).
+
+CREATE SEQUENCE IF NOT EXISTS student_code_seq START 1;
+CREATE SEQUENCE IF NOT EXISTS receipt_no_seq START 1001;
+CREATE SEQUENCE IF NOT EXISTS certificate_no_seq START 1;
+
+CREATE TABLE IF NOT EXISTS settings (
+  key         text PRIMARY KEY,
+  value       jsonb NOT NULL,
+  updated_by  int,
+  updated_at  timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS users (
+  id                   serial PRIMARY KEY,
+  username             text NOT NULL,
+  password_hash        text NOT NULL,
+  role                 text NOT NULL CHECK (role IN ('developer','ceo','admin','receptionist','instructor','student')),
+  full_name            text NOT NULL,
+  phone                text,
+  email                text,
+  status               text NOT NULL DEFAULT 'active' CHECK (status IN ('active','suspended')),
+  must_change_password boolean NOT NULL DEFAULT true,
+  token_version        int NOT NULL DEFAULT 0,
+  failed_logins        int NOT NULL DEFAULT 0,
+  locked_until         timestamptz,
+  created_by           int REFERENCES users(id),
+  created_at           timestamptz NOT NULL DEFAULT now(),
+  last_login_at        timestamptz,
+  last_seen_at         timestamptz
+);
+CREATE UNIQUE INDEX IF NOT EXISTS users_username_uq ON users (lower(username));
+CREATE INDEX IF NOT EXISTS users_role_idx ON users (role);
+
+CREATE TABLE IF NOT EXISTS courses (
+  id                serial PRIMARY KEY,
+  name              text NOT NULL,
+  description       text,
+  fee               numeric(12,2) NOT NULL CHECK (fee >= 0),
+  sessions_required int NOT NULL DEFAULT 20 CHECK (sessions_required > 0),
+  duration_days     int NOT NULL DEFAULT 30 CHECK (duration_days > 0),
+  active            boolean NOT NULL DEFAULT true,
+  created_at        timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS vehicles (
+  id           serial PRIMARY KEY,
+  name         text NOT NULL,
+  plate        text,
+  transmission text NOT NULL DEFAULT 'manual' CHECK (transmission IN ('manual','automatic')),
+  status       text NOT NULL DEFAULT 'active' CHECK (status IN ('active','maintenance','retired')),
+  notes        text,
+  created_at   timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS student_profiles (
+  user_id            int PRIMARY KEY REFERENCES users(id),
+  student_code       text NOT NULL UNIQUE,
+  certificate_name   text NOT NULL,
+  gender             text,
+  dob                date,
+  address            text,
+  next_of_kin        text,
+  next_of_kin_phone  text,
+  license_class      text,
+  dssp_ref           text,
+  course_id          int REFERENCES courses(id),
+  instructor_id      int REFERENCES users(id),
+  start_date         date,
+  expected_end_date  date,
+  training_status    text NOT NULL DEFAULT 'enrolled'
+                     CHECK (training_status IN ('enrolled','in_training','completed','certified','withdrawn')),
+  completed_at       timestamptz,
+  notes              text
+);
+CREATE INDEX IF NOT EXISTS sp_instructor_idx ON student_profiles (instructor_id);
+
+CREATE TABLE IF NOT EXISTS uploads (
+  id         serial PRIMARY KEY,
+  owner_id   int REFERENCES users(id),
+  mime       text NOT NULL,
+  size       int NOT NULL,
+  sha256     text NOT NULL,
+  data       bytea NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS uploads_sha_idx ON uploads (sha256);
+
+-- Ledger: what a student owes. Discounts are negative charges and need CEO approval.
+CREATE TABLE IF NOT EXISTS charges (
+  id          serial PRIMARY KEY,
+  student_id  int NOT NULL REFERENCES users(id),
+  kind        text NOT NULL CHECK (kind IN ('course','license','permit','test','materials','other','discount')),
+  description text NOT NULL,
+  amount      numeric(12,2) NOT NULL,
+  status      text NOT NULL DEFAULT 'active' CHECK (status IN ('active','pending_approval','void')),
+  created_by  int REFERENCES users(id),
+  approved_by int REFERENCES users(id),
+  void_reason text,
+  created_at  timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS charges_student_idx ON charges (student_id);
+
+CREATE TABLE IF NOT EXISTS payments (
+  id             serial PRIMARY KEY,
+  receipt_no     text UNIQUE,
+  student_id     int NOT NULL REFERENCES users(id),
+  amount         numeric(12,2) NOT NULL CHECK (amount > 0),
+  method         text NOT NULL CHECK (method IN ('transfer','pos','cash')),
+  paid_on        date NOT NULL,
+  payer_name     text,
+  bank_reference text,
+  purpose        text,
+  status         text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','confirmed','rejected','voided')),
+  submitted_by   int REFERENCES users(id),
+  submitted_via  text NOT NULL CHECK (submitted_via IN ('student','staff')),
+  proof_id       int REFERENCES uploads(id),
+  flags          text[] NOT NULL DEFAULT '{}',
+  confirmed_by   int REFERENCES users(id),
+  confirmed_at   timestamptz,
+  reconciled_by  int REFERENCES users(id),
+  reconciled_at  timestamptz,
+  reject_reason  text,
+  void_reason    text,
+  note           text,
+  created_at     timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS payments_student_idx ON payments (student_id);
+CREATE INDEX IF NOT EXISTS payments_status_idx ON payments (status);
+CREATE INDEX IF NOT EXISTS payments_ref_idx ON payments (lower(bank_reference));
+
+CREATE TABLE IF NOT EXISTS expenses (
+  id          serial PRIMARY KEY,
+  category    text NOT NULL,
+  description text NOT NULL,
+  amount      numeric(12,2) NOT NULL CHECK (amount > 0),
+  spent_on    date NOT NULL,
+  vehicle_id  int REFERENCES vehicles(id),
+  proof_id    int REFERENCES uploads(id),
+  status      text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','rejected')),
+  recorded_by int REFERENCES users(id),
+  decided_by  int REFERENCES users(id),
+  decided_at  timestamptz,
+  decision_note text,
+  created_at  timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS training_sessions (
+  id                      serial PRIMARY KEY,
+  student_id              int NOT NULL REFERENCES users(id),
+  instructor_id           int REFERENCES users(id),
+  vehicle_id              int REFERENCES vehicles(id),
+  scheduled_at            timestamptz NOT NULL,
+  duration_min            int NOT NULL DEFAULT 60 CHECK (duration_min BETWEEN 15 AND 480),
+  topic                   text,
+  status                  text NOT NULL DEFAULT 'scheduled' CHECK (status IN ('scheduled','completed','missed','cancelled')),
+  instructor_notes        text,
+  skill_rating            int CHECK (skill_rating BETWEEN 1 AND 5),
+  completed_at            timestamptz,
+  student_confirmed_at    timestamptz,
+  student_rating          int CHECK (student_rating BETWEEN 1 AND 5),
+  student_feedback        text,
+  disputed                boolean NOT NULL DEFAULT false,
+  created_by              int REFERENCES users(id),
+  created_at              timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS ts_student_idx ON training_sessions (student_id);
+CREATE INDEX IF NOT EXISTS ts_instructor_idx ON training_sessions (instructor_id, scheduled_at);
+
+CREATE TABLE IF NOT EXISTS cbt_questions (
+  id           serial PRIMARY KEY,
+  category     text NOT NULL DEFAULT 'General',
+  question     text NOT NULL,
+  options      jsonb NOT NULL,
+  answer_index int NOT NULL CHECK (answer_index BETWEEN 0 AND 5),
+  explanation  text,
+  active       boolean NOT NULL DEFAULT true,
+  created_by   int REFERENCES users(id),
+  created_at   timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS cbt_exams (
+  id             serial PRIMARY KEY,
+  title          text NOT NULL,
+  description    text,
+  question_count int NOT NULL DEFAULT 20 CHECK (question_count > 0),
+  duration_min   int NOT NULL DEFAULT 20 CHECK (duration_min > 0),
+  pass_mark      int NOT NULL DEFAULT 70 CHECK (pass_mark BETWEEN 1 AND 100),
+  categories     text[],
+  max_attempts   int NOT NULL DEFAULT 3,
+  is_final       boolean NOT NULL DEFAULT true,
+  active         boolean NOT NULL DEFAULT true,
+  created_by     int REFERENCES users(id),
+  created_at     timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS cbt_attempts (
+  id           serial PRIMARY KEY,
+  exam_id      int NOT NULL REFERENCES cbt_exams(id),
+  student_id   int NOT NULL REFERENCES users(id),
+  question_ids int[] NOT NULL,
+  answers      jsonb NOT NULL DEFAULT '{}',
+  started_at   timestamptz NOT NULL DEFAULT now(),
+  deadline_at  timestamptz NOT NULL,
+  submitted_at timestamptz,
+  score        int,
+  total        int,
+  percent      numeric(5,2),
+  passed       boolean
+);
+CREATE INDEX IF NOT EXISTS attempts_student_idx ON cbt_attempts (student_id);
+
+CREATE TABLE IF NOT EXISTS certificates (
+  id                 serial PRIMARY KEY,
+  student_id         int NOT NULL UNIQUE REFERENCES users(id),
+  certificate_no     text NOT NULL UNIQUE,
+  name_on_certificate text NOT NULL,
+  status             text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','printed','collected')),
+  compiled_by        int REFERENCES users(id),
+  approved_by        int REFERENCES users(id),
+  approved_at        timestamptz,
+  collected_at       timestamptz,
+  created_at         timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS notifications (
+  id             serial PRIMARY KEY,
+  title          text NOT NULL,
+  body           text NOT NULL,
+  kind           text NOT NULL DEFAULT 'info',
+  audience       text NOT NULL CHECK (audience IN ('all','role','user')),
+  target_role    text,
+  target_user_id int REFERENCES users(id),
+  link           text,
+  created_by     int REFERENCES users(id),
+  created_at     timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS notif_target_idx ON notifications (audience, target_role, target_user_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS notification_reads (
+  notification_id int NOT NULL REFERENCES notifications(id) ON DELETE CASCADE,
+  user_id         int NOT NULL REFERENCES users(id),
+  read_at         timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (notification_id, user_id)
+);
+
+-- Maker–checker: sensitive actions wait here for the CEO.
+CREATE TABLE IF NOT EXISTS approvals (
+  id            serial PRIMARY KEY,
+  type          text NOT NULL,
+  ref_id        int,
+  summary       text NOT NULL,
+  payload       jsonb NOT NULL DEFAULT '{}',
+  reason        text,
+  status        text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','rejected')),
+  requested_by  int REFERENCES users(id),
+  decided_by    int REFERENCES users(id),
+  decided_at    timestamptz,
+  decision_note text,
+  created_at    timestamptz NOT NULL DEFAULT now()
+);
+
+-- Tamper-evident, append-only audit trail (hash chained).
+CREATE TABLE IF NOT EXISTS audit_log (
+  id         bigserial PRIMARY KEY,
+  at         timestamptz NOT NULL DEFAULT now(),
+  actor_id   int,
+  actor_role text,
+  actor_name text,
+  action     text NOT NULL,
+  entity     text,
+  entity_id  text,
+  details    jsonb NOT NULL DEFAULT '{}',
+  ip         text,
+  user_agent text,
+  prev_hash  text NOT NULL,
+  hash       text NOT NULL
+);
+CREATE INDEX IF NOT EXISTS audit_actor_idx ON audit_log (actor_id, at DESC);
+CREATE INDEX IF NOT EXISTS audit_entity_idx ON audit_log (entity, entity_id);
+
+CREATE TABLE IF NOT EXISTS login_events (
+  id         bigserial PRIMARY KEY,
+  user_id    int REFERENCES users(id),
+  username   text,
+  success    boolean NOT NULL,
+  reason     text,
+  ip         text,
+  user_agent text,
+  at         timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS login_user_idx ON login_events (user_id, at DESC);
+
+CREATE TABLE IF NOT EXISTS daily_activity (
+  user_id  int NOT NULL REFERENCES users(id),
+  day      date NOT NULL,
+  hits     int NOT NULL DEFAULT 1,
+  first_at timestamptz NOT NULL DEFAULT now(),
+  last_at  timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (user_id, day)
+);
+
+CREATE TABLE IF NOT EXISTS staff_attendance (
+  id        serial PRIMARY KEY,
+  user_id   int NOT NULL REFERENCES users(id),
+  day       date NOT NULL,
+  clock_in  timestamptz NOT NULL DEFAULT now(),
+  clock_out timestamptz,
+  ip_in     text,
+  ip_out    text,
+  UNIQUE (user_id, day)
+);
+
+CREATE TABLE IF NOT EXISTS error_log (
+  id      bigserial PRIMARY KEY,
+  at      timestamptz NOT NULL DEFAULT now(),
+  method  text,
+  path    text,
+  message text,
+  stack   text,
+  user_id int
+);
+
+-- ───── v3.1 additions ─────
+ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_upload_id int REFERENCES uploads(id);
+ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_preset text;
+ALTER TABLE uploads ADD COLUMN IF NOT EXISTS purpose text NOT NULL DEFAULT 'document';
+ALTER TABLE audit_log ADD COLUMN IF NOT EXISTS alg text NOT NULL DEFAULT 'sha256';
+ALTER TABLE certificates ADD COLUMN IF NOT EXISTS template_id int;
+ALTER TABLE certificates ADD COLUMN IF NOT EXISTS course_name text;
+ALTER TABLE certificates ADD COLUMN IF NOT EXISTS completed_on date;
+ALTER TABLE certificates ADD COLUMN IF NOT EXISTS auto_generated boolean NOT NULL DEFAULT false;
+ALTER TABLE certificates ADD COLUMN IF NOT EXISTS verify_code text;
+CREATE UNIQUE INDEX IF NOT EXISTS certificates_verify_uq ON certificates (verify_code) WHERE verify_code IS NOT NULL;
+
+-- Exactly-once writes: a replayed/offline request with the same key returns the stored response.
+CREATE TABLE IF NOT EXISTS idempotency_keys (
+  user_id    int NOT NULL,
+  key        text NOT NULL,
+  status     int,
+  body       jsonb,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (user_id, key)
+);
+
+-- Certificate designs. Each save is a new version; issued certificates keep the version they were made with.
+CREATE TABLE IF NOT EXISTS certificate_templates (
+  id                   serial PRIMARY KEY,
+  name                 text NOT NULL,
+  background_upload_id int REFERENCES uploads(id),
+  signature_upload_id  int REFERENCES uploads(id),
+  layout               jsonb NOT NULL,
+  active               boolean NOT NULL DEFAULT false,
+  created_by           int REFERENCES users(id),
+  created_at           timestamptz NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS cert_tpl_one_active ON certificate_templates (active) WHERE active;
+
+-- Public "apply to enrol" enquiries (no public account creation; staff convert enquiries to students).
+CREATE TABLE IF NOT EXISTS enquiries (
+  id          serial PRIMARY KEY,
+  full_name   text NOT NULL,
+  phone       text NOT NULL,
+  email       text,
+  course_id   int REFERENCES courses(id),
+  preferred   text,
+  message     text,
+  status      text NOT NULL DEFAULT 'new' CHECK (status IN ('new','contacted','converted','closed')),
+  handled_by  int REFERENCES users(id),
+  student_id  int REFERENCES users(id),
+  ip          text,
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  updated_at  timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS enquiries_status_idx ON enquiries (status, created_at DESC);
+
+-- ───── v3.2: automatic payment confirmation from the school's own bank alerts ─────
+-- Credit alerts (bank SMS / email / statement rows) are matched to students and confirm payments with no manual checking.
+CREATE TABLE IF NOT EXISTS bank_alerts (
+  id           serial PRIMARY KEY,
+  source       text NOT NULL CHECK (source IN ('sms','email','statement','manual')),
+  sender       text,
+  raw          text NOT NULL,
+  fingerprint  text NOT NULL UNIQUE,
+  direction    text NOT NULL DEFAULT 'unknown' CHECK (direction IN ('credit','debit','unknown')),
+  amount       numeric(12,2),
+  narration    text,
+  reference    text,
+  payer        text,
+  account_hint text,
+  txn_at       timestamptz,
+  student_code text,
+  status       text NOT NULL DEFAULT 'unmatched' CHECK (status IN ('matched','unmatched','ignored','duplicate','rejected')),
+  payment_id   int REFERENCES payments(id),
+  student_id   int REFERENCES users(id),
+  note         text,
+  handled_by   int REFERENCES users(id),
+  ip           text,
+  received_at  timestamptz NOT NULL DEFAULT now(),
+  updated_at   timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS bank_alerts_status_idx ON bank_alerts (status, received_at DESC);
+CREATE INDEX IF NOT EXISTS bank_alerts_amount_idx ON bank_alerts (amount) WHERE status = 'unmatched';
+-- Shared rate-limit counters (used on serverless hosts, where each request may hit a different instance).
+CREATE TABLE IF NOT EXISTS rate_limits (
+  key      text PRIMARY KEY,
+  hits     int NOT NULL,
+  reset_at timestamptz NOT NULL
+);
+CREATE INDEX IF NOT EXISTS rate_limits_reset_idx ON rate_limits (reset_at);
+-- Statement reconciliation: a statement row that repeats an SMS/email alert points at it, and the alert is marked as seen on the statement.
+ALTER TABLE bank_alerts ADD COLUMN IF NOT EXISTS twin_of int REFERENCES bank_alerts(id);
+ALTER TABLE bank_alerts ADD COLUMN IF NOT EXISTS statement_seen_at timestamptz;
+ALTER TABLE payments ADD COLUMN IF NOT EXISTS confirm_source text;
+ALTER TABLE payments ADD COLUMN IF NOT EXISTS bank_alert_id int REFERENCES bank_alerts(id);
+CREATE UNIQUE INDEX IF NOT EXISTS payments_bank_alert_uq ON payments (bank_alert_id) WHERE bank_alert_id IS NOT NULL;
+ALTER TABLE payments DROP CONSTRAINT IF EXISTS payments_submitted_via_check;
+ALTER TABLE payments ADD CONSTRAINT payments_submitted_via_check CHECK (submitted_via IN ('student','staff','bank'));
+
+-- ───── Database-level guards (hold even if app code is bypassed) ─────
+CREATE OR REPLACE FUNCTION forbid_change() RETURNS trigger AS $$
+BEGIN RAISE EXCEPTION '% rows cannot be %d', TG_TABLE_NAME, lower(TG_OP); END $$ LANGUAGE plpgsql;
+
+DROP TRIGGER IF EXISTS audit_append_only ON audit_log;
+CREATE TRIGGER audit_append_only BEFORE UPDATE OR DELETE ON audit_log
+  FOR EACH ROW EXECUTE FUNCTION forbid_change();
+
+DROP TRIGGER IF EXISTS payments_no_delete ON payments;
+CREATE TRIGGER payments_no_delete BEFORE DELETE ON payments
+  FOR EACH ROW EXECUTE FUNCTION forbid_change();
+
+DROP TRIGGER IF EXISTS charges_no_delete ON charges;
+CREATE TRIGGER charges_no_delete BEFORE DELETE ON charges
+  FOR EACH ROW EXECUTE FUNCTION forbid_change();
+
+DROP TRIGGER IF EXISTS expenses_no_delete ON expenses;
+CREATE TRIGGER expenses_no_delete BEFORE DELETE ON expenses
+  FOR EACH ROW EXECUTE FUNCTION forbid_change();
+
+CREATE OR REPLACE FUNCTION guard_payment_update() RETURNS trigger AS $$
+BEGIN
+  IF OLD.status IN ('confirmed','voided','rejected') AND (
+       NEW.amount <> OLD.amount OR NEW.student_id <> OLD.student_id OR NEW.method <> OLD.method
+       OR NEW.paid_on <> OLD.paid_on OR NEW.receipt_no IS DISTINCT FROM OLD.receipt_no) THEN
+    RAISE EXCEPTION 'A % payment cannot be edited', OLD.status;
+  END IF;
+  IF OLD.status = 'voided' AND NEW.status <> 'voided' THEN
+    RAISE EXCEPTION 'A voided payment cannot be restored';
+  END IF;
+  IF OLD.status = 'confirmed' AND NEW.status NOT IN ('confirmed','voided') THEN
+    RAISE EXCEPTION 'A confirmed payment can only be voided';
+  END IF;
+  RETURN NEW;
+END $$ LANGUAGE plpgsql;
+
+-- TRUNCATE bypasses row triggers, so block it with statement triggers too.
+CREATE OR REPLACE FUNCTION forbid_truncate() RETURNS trigger AS $$
+BEGIN RAISE EXCEPTION '% cannot be truncated', TG_TABLE_NAME; END $$ LANGUAGE plpgsql;
+DO $$ DECLARE t text; BEGIN
+  FOREACH t IN ARRAY ARRAY['audit_log','payments','charges','expenses','certificates','login_events','bank_alerts'] LOOP
+    EXECUTE format('DROP TRIGGER IF EXISTS %I ON %I', t || '_no_truncate', t);
+    EXECUTE format('CREATE TRIGGER %I BEFORE TRUNCATE ON %I FOR EACH STATEMENT EXECUTE FUNCTION forbid_truncate()', t || '_no_truncate', t);
+  END LOOP;
+END $$;
+
+DROP TRIGGER IF EXISTS certificates_no_delete ON certificates;
+CREATE TRIGGER certificates_no_delete BEFORE DELETE ON certificates
+  FOR EACH ROW EXECUTE FUNCTION forbid_change();
+DROP TRIGGER IF EXISTS bank_alerts_no_delete ON bank_alerts;
+CREATE TRIGGER bank_alerts_no_delete BEFORE DELETE ON bank_alerts
+  FOR EACH ROW EXECUTE FUNCTION forbid_change();
+DROP TRIGGER IF EXISTS login_events_append_only ON login_events;
+CREATE TRIGGER login_events_append_only BEFORE UPDATE OR DELETE ON login_events
+  FOR EACH ROW EXECUTE FUNCTION forbid_change();
+
+DROP TRIGGER IF EXISTS payments_guard ON payments;
+CREATE TRIGGER payments_guard BEFORE UPDATE ON payments
+  FOR EACH ROW EXECUTE FUNCTION guard_payment_update();
+
+-- Balance per student = active charges − confirmed payments
+CREATE OR REPLACE VIEW student_balances AS
+SELECT u.id AS student_id,
+       COALESCE((SELECT sum(amount) FROM charges c WHERE c.student_id = u.id AND c.status = 'active'), 0) AS total_charged,
+       COALESCE((SELECT sum(amount) FROM payments p WHERE p.student_id = u.id AND p.status = 'confirmed'), 0) AS total_paid,
+       COALESCE((SELECT sum(amount) FROM charges c WHERE c.student_id = u.id AND c.status = 'active'), 0)
+     - COALESCE((SELECT sum(amount) FROM payments p WHERE p.student_id = u.id AND p.status = 'confirmed'), 0) AS balance
+FROM users u WHERE u.role = 'student';

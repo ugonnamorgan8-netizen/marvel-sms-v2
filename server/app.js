@@ -1,0 +1,146 @@
+// The Express app, shared by both ways of running it:
+//   server/index.js — a normal long-running server (local, Render, any VPS)
+//   api/index.js    — a Vercel serverless function
+require('dotenv').config();
+const path = require('path');
+const express = require('express');
+const helmet = require('helmet');
+const compression = require('compression');
+const cookieParser = require('cookie-parser');
+
+const db = require('./db');
+const { loadUser, requireAuth } = require('./auth');
+const { getSettings } = require('./services');
+const { HttpError } = require('./util');
+const jobs = require('./jobs');
+const { rateLimit, store } = require('./ratelimit');
+const { idempotency } = require('./idempotency');
+
+const app = express();
+const PROD = process.env.NODE_ENV === 'production';
+// Number of reverse proxies in front of the app (Render: 1). Never trust client-supplied X-Forwarded-For locally.
+app.set('trust proxy', process.env.TRUST_PROXY !== undefined ? Number(process.env.TRUST_PROXY) : PROD ? 1 : false);
+app.disable('x-powered-by');
+
+app.use(helmet({
+  contentSecurityPolicy: {
+    directives: {
+      defaultSrc: ["'self'"],
+      scriptSrc: ["'self'"],
+      styleSrc: ["'self'", "'unsafe-inline'"],
+      imgSrc: ["'self'", 'data:', 'blob:'],
+      connectSrc: ["'self'"],
+      frameSrc: ["'self'"],
+      objectSrc: ["'self'"],
+      upgradeInsecureRequests: PROD ? [] : null,
+    },
+  },
+  crossOriginEmbedderPolicy: false,
+  strictTransportSecurity: PROD ? { maxAge: 31536000, includeSubDomains: true } : false,
+  referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
+}));
+app.use((_req, res, next) => {
+  res.setHeader('Permissions-Policy', 'camera=(self), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()');
+  next();
+});
+app.use(compression());
+app.use(express.json({ limit: '5mb' }));
+app.use(cookieParser());
+
+// ── API ──
+const api = express.Router();
+// Global per-IP ceiling for the API (generous for real use, stops scraping and brute force).
+api.use(rateLimit({ windowMs: 5 * 60_000, limit: 1500, standardHeaders: true, legacyHeaders: false, store: store('api'), message: { error: 'Too many requests. Please slow down.' } }));
+api.use((req, res, next) => {
+  res.setHeader('Cache-Control', 'no-store');
+  // CSRF defence: state-changing requests must come from our own JS (custom header can't be sent cross-site without CORS).
+  // The bank-feed webhook is called by the office phone / Gmail script (not a browser) and is authenticated by its own secret key.
+  if (req.method === 'POST' && req.path === '/bank-feed/ingest') return next();
+  if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method) && req.get('X-Requested-With') !== 'marvel') {
+    return next(new HttpError(403, 'Bad request origin'));
+  }
+  next();
+});
+api.use(loadUser);
+api.get('/health', async (_req, res) => {
+  try {
+    await db.one('SELECT 1');
+    res.json({ ok: true });
+  } catch {
+    res.status(503).json({ ok: false });
+  }
+});
+// Daily housekeeping trigger for serverless hosts (Vercel Cron sends "Authorization: Bearer $CRON_SECRET").
+api.get('/cron/daily', async (req, res, next) => {
+  try {
+    const secret = process.env.CRON_SECRET;
+    const given = req.get('Authorization') || '';
+    const a = Buffer.from(given), b = Buffer.from(`Bearer ${secret}`);
+    if (!secret || a.length !== b.length || !require('crypto').timingSafeEqual(a, b)) return next(new HttpError(401, 'Unauthorized'));
+    await jobs.maybeRunDaily();
+    res.json({ ok: true });
+  } catch (e) { next(e); }
+});
+api.use('/auth', require('./routes/auth').router);
+api.use(require('./routes/public').pub);
+api.use(require('./routes/bankfeed').pub); // money keeps arriving during maintenance too
+
+// Maintenance mode: everyone except the developer is locked out.
+api.use(async (req, _res, next) => {
+  try {
+    const s = await getSettings();
+    if (s.maintenance?.on && req.user?.role !== 'developer') return next(new HttpError(503, s.maintenance.message));
+    next();
+  } catch (e) {
+    next(e);
+  }
+});
+api.use(requireAuth);
+api.use(idempotency);
+api.use((req, _res, next) => {
+  if (!process.env.VERCEL) jobs.maybeRunDaily(); // fire-and-forget; runs at most once per day (Vercel uses Cron instead)
+  next();
+});
+api.use(require('./routes/people').router);
+api.use(require('./routes/finance').router);
+api.use(require('./routes/training').router);
+api.use(require('./routes/academy').router);
+api.use(require('./routes/insights').router);
+api.use(require('./routes/public').router);
+api.use(require('./routes/bankfeed').router);
+api.use((req, _res, next) => next(new HttpError(404, 'Not found')));
+
+app.use('/api', api);
+
+// ── Static PWA ──
+const pub = path.join(__dirname, '..', 'public');
+app.use(express.static(pub, {
+  index: false,
+  setHeaders(res, file) {
+    if (file.endsWith('sw.js') || file.endsWith('.html') || file.endsWith('.webmanifest')) res.setHeader('Cache-Control', 'no-cache');
+    else res.setHeader('Cache-Control', 'public, max-age=3600');
+  },
+}));
+app.get(/^\/(?!api\/).*/, (_req, res) => {
+  res.setHeader('Cache-Control', 'no-cache');
+  res.sendFile(path.join(pub, 'index.html'));
+});
+
+// ── Errors ──
+app.use((err, req, res, _next) => {
+  let status = err.status || err.statusCode || 500;
+  let message = err.message || 'Something went wrong';
+  if (err.type === 'entity.too.large') (status = 413), (message = 'Upload too large');
+  if (err.code === '23505') (status = 409), (message = 'That record already exists');
+  if (err.code === 'P0001') status = 400; // raised by our database guard triggers
+  if (status >= 500) {
+    console.error(`[${req.method} ${req.originalUrl}]`, err);
+    db.query('INSERT INTO error_log (method, path, message, stack, user_id) VALUES ($1,$2,$3,$4,$5)',
+      [req.method, req.originalUrl.slice(0, 300), String(err.message).slice(0, 1000), String(err.stack || '').slice(0, 4000), req.user?.id || null]).catch(() => {});
+    if (PROD) message = 'Something went wrong. The developer has been notified.';
+  }
+  if (res.headersSent) return res.end();
+  res.status(status).json({ error: message });
+});
+
+module.exports = app;

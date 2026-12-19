@@ -1,0 +1,146 @@
+const jwt = require('jsonwebtoken');
+const db = require('./db');
+const { HttpError, forbidden } = require('./util');
+
+const SECRET = process.env.JWT_SECRET;
+if (!SECRET || SECRET.length < 24) {
+  console.error('JWT_SECRET must be set to a long random string.');
+  process.exit(1);
+}
+const PROD = process.env.NODE_ENV === 'production';
+// __Host- prefix (HTTPS only): the browser refuses the cookie unless it is Secure, host-only and Path=/,
+// so a sibling subdomain can never plant or overwrite the session.
+const COOKIE = PROD ? '__Host-msid' : 'msid';
+const JWT_OPTS = { algorithms: ['HS256'], issuer: 'marvel-sms', audience: 'marvel-sms' };
+const MAX_AGE_MS = 7 * 24 * 3600 * 1000;
+
+const ROLES = ['developer', 'ceo', 'admin', 'receptionist', 'instructor', 'student'];
+const STAFF = ['ceo', 'admin', 'receptionist', 'instructor'];
+const ROLE_LABEL = {
+  developer: 'Developer',
+  ceo: 'CEO / Supervisor',
+  admin: 'Admin',
+  receptionist: 'Receptionist',
+  instructor: 'Instructor',
+  student: 'Student',
+};
+
+/**
+ * Permission matrix — the single source of truth for who may do what.
+ * The client receives the caller's list to shape its UI; the server enforces it.
+ */
+const PERMS = {
+  'students.view':        ['ceo', 'admin', 'receptionist', 'instructor', 'developer'],
+  'students.manage':      ['ceo', 'admin', 'receptionist'],
+  'staff.view':           ['ceo', 'admin', 'developer'],
+  'staff.manage':         ['ceo', 'admin', 'developer'],
+  'sessions.view':        ['ceo', 'admin', 'receptionist', 'instructor'],
+  'sessions.schedule':    ['ceo', 'admin', 'receptionist'],
+  'sessions.teach':       ['instructor'],
+  'payments.view':        ['ceo', 'admin', 'receptionist'],
+  'payments.record':      ['ceo', 'admin', 'receptionist'],
+  'payments.confirm':     ['ceo', 'admin', 'receptionist'],
+  'payments.reconcile':   ['ceo'],
+  'bankfeed.import':      ['ceo', 'admin'],
+  'bankfeed.setup':       ['ceo'],
+  'charges.manage':       ['ceo', 'admin', 'receptionist'],
+  'expenses.record':      ['ceo', 'admin', 'receptionist'],
+  'expenses.view':        ['ceo', 'admin'],
+  'cbt.manage':           ['ceo', 'admin', 'instructor'],
+  'cbt.results':          ['ceo', 'admin', 'instructor'],
+  'certificates.manage':  ['ceo', 'admin'],
+  'certificates.approve': ['ceo'],
+  'certificates.design':  ['ceo', 'developer'],
+  'enquiries.manage':     ['ceo', 'admin', 'receptionist'],
+  'notifications.send':   ['ceo', 'admin', 'receptionist', 'instructor', 'developer'],
+  'reports.view':         ['ceo', 'admin'],
+  'approvals.decide':     ['ceo'],
+  'approvals.request':    ['admin', 'receptionist', 'instructor'],
+  'oversight.view':       ['ceo'],
+  'audit.view':           ['ceo', 'developer'],
+  'settings.business':    ['ceo'],
+  'fleet.manage':         ['ceo', 'admin'],
+  'attendance.clock':     ['admin', 'receptionist', 'instructor'],
+  'attendance.view':      ['ceo', 'admin'],
+  'system.manage':        ['developer'],
+};
+const permsFor = (role) => Object.keys(PERMS).filter((p) => PERMS[p].includes(role));
+const can = (user, perm) => !!user && (PERMS[perm] || []).includes(user.role);
+
+/** Which roles each role may create/manage. */
+const MANAGEABLE = {
+  developer: ['developer', 'ceo', 'admin', 'receptionist', 'instructor'],
+  ceo: ['admin', 'receptionist', 'instructor'],
+  admin: ['receptionist', 'instructor'],
+};
+
+function issue(res, user) {
+  const token = jwt.sign({ uid: user.id, tv: user.token_version }, SECRET,
+    { expiresIn: '7d', algorithm: 'HS256', issuer: JWT_OPTS.issuer, audience: JWT_OPTS.audience });
+  res.cookie(COOKIE, token, {
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: PROD,
+    maxAge: MAX_AGE_MS,
+    path: '/',
+  });
+}
+function clear(res) {
+  res.clearCookie(COOKIE, { path: '/', httpOnly: true, sameSite: 'lax', secure: PROD });
+}
+
+/** SQL expression for a user's avatar: 'up:<uploadId>' (photo), 'preset:<icon>:<colour>' or NULL (initials). */
+const AVATAR_SQL = (t = 'u', as = 'avatar') =>
+  `CASE WHEN ${t}.avatar_upload_id IS NOT NULL THEN 'up:' || ${t}.avatar_upload_id ELSE ${t}.avatar_preset END AS ${as}`;
+
+const seenCache = new Map(); // uid -> last time we wrote last_seen (throttle DB writes)
+
+/** Loads req.user if a valid session cookie is present. Never throws. */
+async function loadUser(req, _res, next) {
+  const token = req.cookies?.[COOKIE];
+  if (!token) return next();
+  try {
+    const p = jwt.verify(token, SECRET, JWT_OPTS);
+    const u = await db.one(
+      `SELECT id, username, role, full_name, phone, email, status, must_change_password, token_version, created_at,
+              ${AVATAR_SQL('users')}
+         FROM users WHERE id = $1`,
+      [p.uid]
+    );
+    if (u && u.status === 'active' && u.token_version === p.tv) {
+      req.user = u;
+      const now = Date.now();
+      if ((seenCache.get(u.id) || 0) < now - 5 * 60_000) {
+        seenCache.set(u.id, now);
+        db.query(
+          `WITH t AS (SELECT (now() AT TIME ZONE $2)::date AS d)
+           INSERT INTO daily_activity (user_id, day) SELECT $1, d FROM t
+           ON CONFLICT (user_id, day) DO UPDATE SET hits = daily_activity.hits + 1, last_at = now()`,
+          [u.id, db.TZ]
+        ).catch(() => {});
+        db.query('UPDATE users SET last_seen_at = now() WHERE id = $1', [u.id]).catch(() => {});
+      }
+    }
+  } catch {
+    /* invalid/expired token → anonymous */
+  }
+  next();
+}
+
+function requireAuth(req, _res, next) {
+  if (!req.user) return next(new HttpError(401, 'Please sign in'));
+  // Until a temporary password is changed, only the password/profile endpoints work.
+  if (req.user.must_change_password && !req.path.startsWith('/auth/')) {
+    return next(new HttpError(428, 'You must change your password first'));
+  }
+  next();
+}
+const requirePerm = (...perms) => (req, _res, next) =>
+  perms.some((p) => can(req.user, p)) ? next() : next(forbidden());
+const requireRole = (...roles) => (req, _res, next) =>
+  req.user && roles.includes(req.user.role) ? next() : next(forbidden());
+
+module.exports = {
+  ROLES, STAFF, ROLE_LABEL, PERMS, MANAGEABLE, permsFor, can,
+  issue, clear, loadUser, requireAuth, requirePerm, requireRole, AVATAR_SQL,
+};

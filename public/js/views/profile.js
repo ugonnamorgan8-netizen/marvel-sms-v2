@@ -1,0 +1,121 @@
+import { html, raw, icon, put, post, field, acts, forms, toast, initials, confirmBox, modal, avatar, AVATAR_ICONS, AVATAR_COLORS } from '../core.js';
+import { S, can } from '../state.js';
+import { applyTheme, logout, refreshAvatar } from '../app.js';
+
+export async function profile(ctx) {
+  const me = S.me;
+  const theme = localStorage.getItem('theme') || 'system';
+  const standalone = matchMedia('(display-mode: standalone)').matches;
+  ctx.el.innerHTML = String(html`<div class="stack" style="max-width:680px">
+    <div class="card row wrap" style="gap:16px">
+      <button class="avatar-edit" data-act="avatar" aria-label="Change profile picture">${avatar(me, 'xl')}<span class="avatar-cam">${icon('camera', 'sm')}</span></button>
+      <div class="grow"><h1 style="font-size:20px">${me.full_name}</h1>
+      <div class="small muted">${me.role_label} · @${me.username}${me.student ? ' · ' + me.student.student_code : ''}</div>
+      <button class="btn sm" style="margin-top:10px" data-act="avatar">${icon('camera', 'sm')} Change picture</button></div></div>
+    ${me.student ? html`<div class="callout small">${icon('award')}<div>Your certificate name: <b>${me.student.certificate_name}</b>. If it's spelt wrong, tell the office before your certificate is approved.</div></div>` : ''}
+    <form class="card form" data-form="profile"><h3>Contact details</h3>
+      <div class="two">${field('Phone', 'phone', { type: 'tel', value: me.phone })}${field('Email', 'email', { type: 'email', value: me.email })}</div>
+      <button class="btn" type="submit">Save</button></form>
+    <div class="card stack"><h3>Appearance</h3><div class="seg">${[['system', 'System'], ['light', 'Light'], ['dark', 'Dark']].map(([k, l]) => html`<button data-act="theme" data-t="${k}" class="${theme === k ? 'on' : ''}">${l}</button>`)}</div></div>
+    <div class="card stack"><h3>App</h3>
+      ${standalone ? html`<p class="small muted">${icon('check2', 'sm')} Installed as an app on this device.</p>`
+        : S.installEvt ? html`<button class="btn primary" data-act="install">${icon('install')} Install Marvel SMS on this device</button>`
+        : html`<p class="small muted">To install: in Chrome, open the three-dot menu and choose <b>Install app</b> / <b>Add to Home screen</b>. On iPhone, tap Share, then <b>Add to Home Screen</b>.</p>`}</div>
+    <form class="card form" data-form="pw"><h3>Change password</h3>
+      ${field('Current password', 'current', { type: 'password', required: true, attrs: 'autocomplete="current-password"' })}
+      <div class="two">${field('New password', 'next', { type: 'password', required: true, attrs: 'autocomplete="new-password" minlength="8"' })}${field('Confirm', 'confirm', { type: 'password', required: true, attrs: 'autocomplete="new-password"' })}</div>
+      <p class="small muted">Changing your password signs you out on all other devices.</p><button class="btn" type="submit">Update password</button></form>
+    <div class="card stack"><h3>Sessions</h3>
+      <div class="row wrap"><button class="btn" data-act="logout">${icon('logout')} Sign out</button><button class="btn danger" data-act="logoutall">Sign out of all devices</button></div></div>
+  </div>`);
+  forms(ctx.el, {
+    profile: async (d) => { await put('/auth/profile', d); Object.assign(S.me, d); toast('Saved', 'ok'); },
+    pw: async (d, f) => {
+      if (d.next !== d.confirm) throw new Error('New passwords do not match');
+      await post('/auth/change-password', { current: d.current, next: d.next });
+      f.reset(); toast('Password changed', 'ok');
+    },
+  });
+  acts(ctx.el, {
+    avatar: async () => { if (await avatarPicker()) ctx.reload(); },
+    theme: (t) => { localStorage.setItem('theme', t.dataset.t); applyTheme(); ctx.reload(); },
+    install: async () => { S.installEvt.prompt(); await S.installEvt.userChoice; S.installEvt = null; ctx.reload(); },
+    logout: () => logout(),
+    logoutall: async () => { if (await confirmBox('Sign out everywhere?', 'You will be signed out on every phone and computer, including this one.')) { await post('/auth/logout-all'); logout(); } },
+  });
+}
+
+/** Choose a profile picture: upload a photo (pan + zoom to crop) or pick a preset avatar. */
+async function avatarPicker() {
+  const cur = S.me.avatar || '';
+  const pm = /^preset:([a-z]+):(#[0-9a-f]{6})$/.exec(cur);
+  let ic = pm?.[1] || 'car', col = pm?.[2] || AVATAR_COLORS[0];
+  let crop = null; // { img, scale, x, y }
+  const grid = () => html`<div class="avatar-grid">${AVATAR_ICONS.map((k) => html`<button type="button" data-act="ic" data-k="${k}" class="${k === ic ? 'on' : ''}" aria-label="${k}" aria-pressed="${k === ic}">${avatar({ avatar: `preset:${k}:${col}` })}</button>`)}</div>`;
+  return modal({
+    title: 'Profile picture', submit: 'Save',
+    body: html`<div class="stack">
+      <div class="seg" role="tablist"><button type="button" data-act="tab" data-t="photo" class="on" role="tab">${icon('camera', 'sm')} Photo</button><button type="button" data-act="tab" data-t="preset" role="tab">${icon('smile', 'sm')} Avatar</button></div>
+      <div data-pane="photo" class="stack">
+        <div class="crop" id="crop"><div class="empty" style="padding-top:38%">${icon('image')}<span class="small">Choose a photo</span></div></div>
+        <input type="range" id="zoom" min="1" max="4" step="0.01" value="1" aria-label="Zoom" disabled>
+        <label class="btn block">${icon('upload')} Choose photo<input type="file" accept="image/*" hidden id="pickphoto"></label>
+        <label class="btn block ghost">${icon('camera')} Take a selfie<input type="file" accept="image/*" capture="user" hidden id="selfie"></label>
+        <p class="tiny muted">Drag to position, use the slider to zoom. Photos are resized to a small square before upload.</p>
+      </div>
+      <div data-pane="preset" class="stack hide">
+        <div id="presetgrid">${grid()}</div>
+        <div class="swatches" role="radiogroup" aria-label="Colour">${AVATAR_COLORS.map((c) => html`<button type="button" data-act="col" data-c="${c}" style="background:${c}" class="${c === col ? 'on' : ''}" aria-label="Colour ${c}"></button>`)}</div>
+      </div>
+      ${cur ? html`<button type="button" class="btn ghost danger sm" data-act="clear">${icon('trash', 'sm')} Remove picture (use initials)</button>` : ''}
+    </div>`,
+    acts: {
+      tab: (t, _e, _c, ov) => { ov.querySelectorAll('[data-act=tab]').forEach((b) => b.classList.toggle('on', b === t)); ov.querySelectorAll('[data-pane]').forEach((p) => p.classList.toggle('hide', p.dataset.pane !== t.dataset.t)); ov.dataset.mode = t.dataset.t; },
+      ic: (t, _e, _c, ov) => { ic = t.dataset.k; ov.querySelector('#presetgrid').innerHTML = String(grid()); },
+      col: (t, _e, _c, ov) => { col = t.dataset.c; ov.querySelectorAll('[data-act=col]').forEach((b) => b.classList.toggle('on', b === t)); ov.querySelector('#presetgrid').innerHTML = String(grid()); },
+      clear: async (_t, _e, close) => { const r = await put('/auth/avatar', {}, { noQueue: true }); S.me.avatar = r.avatar; refreshAvatar(); toast('Picture removed', 'ok'); close(true); },
+    },
+    onOpen: (ov) => {
+      ov.dataset.mode = 'photo';
+      const box = ov.querySelector('#crop'), zoom = ov.querySelector('#zoom');
+      const place = () => { if (!crop) return; const im = box.querySelector('img'); im.style.transform = `translate(${crop.x}px, ${crop.y}px) scale(${crop.scale})`; };
+      const clampPos = () => { const S0 = box.clientWidth, w = crop.img.width * crop.scale, h = crop.img.height * crop.scale; crop.x = Math.min(0, Math.max(S0 - w, crop.x)); crop.y = Math.min(0, Math.max(S0 - h, crop.y)); };
+      const load = (f) => {
+        if (!f) return;
+        const img = new Image();
+        img.onload = () => {
+          const S0 = box.clientWidth, base = S0 / Math.min(img.width, img.height);
+          crop = { img, base, scale: base, x: (S0 - img.width * base) / 2, y: (S0 - img.height * base) / 2 };
+          box.innerHTML = ''; img.draggable = false; box.append(img); zoom.disabled = false; zoom.value = 1; place();
+        };
+        img.onerror = () => toast('Could not read that image', 'bad');
+        img.src = URL.createObjectURL(f);
+      };
+      ov.querySelector('#pickphoto').onchange = (e) => load(e.target.files[0]);
+      ov.querySelector('#selfie').onchange = (e) => load(e.target.files[0]);
+      zoom.oninput = () => { if (!crop) return; const S0 = box.clientWidth / 2, old = crop.scale; crop.scale = crop.base * Number(zoom.value); crop.x = S0 - ((S0 - crop.x) * crop.scale) / old; crop.y = S0 - ((S0 - crop.y) * crop.scale) / old; clampPos(); place(); };
+      let d = null;
+      box.addEventListener('pointerdown', (e) => { if (!crop) return; d = { id: e.pointerId, sx: e.clientX, sy: e.clientY, x: crop.x, y: crop.y }; box.setPointerCapture(e.pointerId); });
+      box.addEventListener('pointermove', (e) => { if (!d || e.pointerId !== d.id) return; crop.x = d.x + e.clientX - d.sx; crop.y = d.y + e.clientY - d.sy; clampPos(); place(); });
+      box.addEventListener('pointerup', () => (d = null));
+      ov._crop = () => crop && { ...crop, size: box.clientWidth };
+    },
+    onSubmit: async (_d, form, close) => {
+      const ov = form.closest('.overlay');
+      let r;
+      if (ov.dataset.mode === 'preset') {
+        r = await put('/auth/avatar', { preset: `preset:${ic}:${col}` }, { noQueue: true });
+      } else {
+        const c = ov._crop();
+        if (!c) throw new Error('Choose a photo first, or pick an avatar');
+        const out = document.createElement('canvas'); out.width = out.height = 256;
+        const k = 256 / c.size;
+        out.getContext('2d').drawImage(c.img, c.x * k, c.y * k, c.img.width * c.scale * k, c.img.height * c.scale * k);
+        const data = out.toDataURL('image/jpeg', 0.86);
+        const up = await post('/uploads', { data, purpose: 'avatar' }, { noQueue: true });
+        r = await put('/auth/avatar', { upload_id: up.id }, { noQueue: true });
+      }
+      S.me.avatar = r.avatar; refreshAvatar(); toast('Profile picture updated', 'ok'); close(true);
+    },
+  });
+}

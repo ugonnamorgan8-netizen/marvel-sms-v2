@@ -1,0 +1,337 @@
+import { html, raw, icon, api, get, post, toast, fail, initials, modal, acts, avatar, pageSkeleton, outbox, invalidate, showCredentials } from './core.js';
+import { S, can, go } from './state.js';
+import { loginView, changePasswordView, verifyView } from './views/auth.js';
+
+const app = document.getElementById('app');
+
+// ───── Theme ─────
+const media = matchMedia('(prefers-color-scheme: dark)');
+export function applyTheme() {
+  const pref = localStorage.getItem('theme') || 'system';
+  const dark = pref === 'dark' || (pref === 'system' && media.matches);
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  document.querySelector('meta[name=theme-color]')?.setAttribute('content', dark ? '#09090c' : '#f5f5f8');
+}
+media.addEventListener('change', applyTheme);
+applyTheme();
+
+// ───── Routes ─────
+const V = (file, name) => () => import(`./views/${file}.js`).then((m) => m[name]);
+const ROUTES = [
+  ['/', V('home', 'home'), 'Home'],
+  ['/students', V('students', 'list'), 'Students', 'students.view'],
+  ['/students/:id', V('students', 'detail'), 'Student', 'students.view', ['student']],
+  ['/staff', V('staff', 'list'), 'Staff', 'staff.view'],
+  ['/staff/:id', V('staff', 'detail'), 'Staff member', 'staff.view'],
+  ['/sessions', V('sessions', 'list'), 'Lessons'],
+  ['/pay', V('payments', 'studentPay'), 'Payments', null, ['student']],
+  ['/payments', V('payments', 'list'), 'Payments', 'payments.view'],
+  ['/expenses', V('payments', 'expenses'), 'Expenses', 'expenses.record'],
+  ['/cbt', V('cbt', 'home'), 'CBT Exams'],
+  ['/cbt/attempt/:id', V('cbt', 'attempt'), 'CBT Exam'],
+  ['/certificates', V('certificates', 'list'), 'Certificates', 'certificates.manage'],
+  ['/certificates/design', V('designer', 'designer'), 'Certificate design', 'certificates.design'],
+  ['/enquiries', V('enquiries', 'enquiries'), 'Enquiries', 'enquiries.manage'],
+  ['/inbox', V('inbox', 'inbox'), 'Notifications'],
+  ['/reports', V('reports', 'reports'), 'Reports'],
+  ['/approvals', V('oversight', 'approvals'), 'Approvals'],
+  ['/oversight', V('oversight', 'oversight'), 'Oversight', 'oversight.view'],
+  ['/audit', V('oversight', 'auditTrail'), 'Audit trail', 'audit.view'],
+  ['/settings', V('settings', 'settings'), 'Settings'],
+  ['/system', V('system', 'system'), 'System', 'system.manage'],
+  ['/profile', V('profile', 'profile'), 'My profile'],
+];
+function match(path) {
+  for (const [pattern, load, title, perm, rolesOnly] of ROUTES) {
+    const pk = pattern.split('/'), pp = path.split('/');
+    if (pk.length !== pp.length) continue;
+    const params = {};
+    if (pk.every((k, i) => (k.startsWith(':') ? ((params[k.slice(1)] = decodeURIComponent(pp[i])), true) : k === pp[i]))) {
+      return { load, title, perm, rolesOnly, params };
+    }
+  }
+  return null;
+}
+
+// ───── Navigation per role ─────
+function navItems() {
+  const r = S.me.role;
+  const items = [
+    { path: '/', label: 'Home', icon: 'home', sec: 'main' },
+    { path: '/oversight', label: 'Oversight', icon: 'shield', show: can('oversight.view') },
+    { path: '/approvals', label: 'Approvals', icon: 'check2', show: can('approvals.decide') || can('approvals.request'), badge: () => S.approvals },
+    { path: '/students', label: r === 'instructor' ? 'My students' : 'Students', icon: 'users', show: can('students.view') && r !== 'developer' },
+    { path: '/sessions', label: 'Lessons', icon: 'calendar', show: r === 'student' || can('sessions.view') },
+    { path: '/pay', label: 'Payments', icon: 'wallet', show: r === 'student' },
+    { path: '/payments', label: 'Payments', icon: 'wallet', show: can('payments.view') },
+    { path: '/expenses', label: 'Expenses', icon: 'receipt', show: can('expenses.record') },
+    { path: '/cbt', label: r === 'student' ? 'CBT Exams' : 'CBT', icon: 'exam', show: r === 'student' || can('cbt.manage') },
+    { path: '/enquiries', label: 'Enquiries', icon: 'inbox', show: can('enquiries.manage') },
+    { path: '/certificates', label: 'Certificates', icon: 'award', show: can('certificates.manage') },
+    { path: '/certificates/design', label: 'Certificate design', icon: 'palette', show: can('certificates.design') && !can('certificates.manage') },
+    { path: '/staff', label: r === 'developer' ? 'Accounts' : 'Staff', icon: 'user', show: can('staff.view') },
+    { path: '/reports', label: 'Reports', icon: 'chart', show: can('reports.view') || can('payments.view') },
+    { path: '/inbox', label: 'Inbox', icon: 'bell', badge: () => S.unread },
+    { path: '/audit', label: 'Audit trail', icon: 'eye', show: can('audit.view') },
+    { path: '/system', label: 'System', icon: 'code', show: can('system.manage') },
+    { path: '/settings', label: 'Settings', icon: 'settings', show: can('settings.business') || can('fleet.manage') || can('system.manage') },
+  ];
+  return items.filter((i) => i.show !== false);
+}
+const TAB_PICK = {
+  student: ['/', '/sessions', '/pay', '/cbt'],
+  instructor: ['/', '/sessions', '/students', '/cbt'],
+  receptionist: ['/', '/students', '/payments', '/sessions'],
+  admin: ['/', '/students', '/payments', '/sessions'],
+  ceo: ['/', '/oversight', '/payments', '/students'],
+  developer: ['/', '/system', '/audit', '/staff'],
+};
+
+function currentPath() {
+  const h = location.hash.slice(1) || '/';
+  const [path, q = ''] = h.split('?');
+  return { path: path || '/', query: Object.fromEntries(new URLSearchParams(q)) };
+}
+
+function renderShell() {
+  const items = navItems();
+  const tabs = TAB_PICK[S.me.role].map((p) => items.find((i) => i.path === p)).filter(Boolean);
+  app.innerHTML = String(html`
+  <a class="skip" href="#view" data-skip>Skip to content</a>
+  <div class="shell">
+    <aside class="sidebar">
+      <div class="brand"><img src="/icons/logo-128.jpg" alt=""><div><b>${S.school.name}</b><span>${S.me.role_label}</span></div></div>
+      <nav class="nav" id="sidenav">${items.map((i) => html`<a href="#${i.path}" data-path="${i.path}">${icon(i.icon)}<span>${i.label}</span>${i.badge ? html`<span class="pill hide" data-badge="${i.path}"></span>` : ''}</a>`)}</nav>
+      <div class="side-foot"><a class="item click" href="#/profile" style="border-radius:12px;padding:8px" data-me-avatar="sm">${avatar(S.me, 'sm')}
+        <div class="grow"><div class="t small ellipsis">${S.me.full_name}</div><div class="s tiny">${S.me.username}</div></div>${icon('settings', 'sm')}</a></div>
+    </aside>
+    <div class="content">
+      <header class="topbar" id="topbar">
+        <img class="logo-m" src="/icons/logo-128.jpg" alt="">
+        <button class="iconbtn hide" id="backbtn" aria-label="Back">${icon('back')}</button>
+        <div class="title ellipsis" id="ptitle"></div>
+        <button class="iconbtn" data-act="theme" aria-label="Toggle theme">${icon(document.documentElement.dataset.theme === 'dark' ? 'sun' : 'moon')}</button>
+        <button class="sync-pill hide" id="sync-pill" data-act="sync" aria-live="polite"></button>
+        <a class="iconbtn" href="#/inbox" aria-label="Notifications">${icon('bell')}<span class="dot hide" id="bell-dot"></span></a>
+        <a class="iconbtn" href="#/profile" aria-label="My profile" data-me-avatar="">${avatar(S.me)}</a>
+      </header>
+      <main class="page" id="view" tabindex="-1"></main>
+    </div>
+    <nav class="tabbar">${tabs.map((i) => html`<a href="#${i.path}" data-path="${i.path}">${icon(i.icon)}<span>${i.label.replace('My students', 'Students')}</span>${i.badge ? html`<span class="dot hide" data-badge="${i.path}"></span>` : ''}</a>`)}
+      <button data-act="more">${icon('grid')}<span>More</span><span class="dot hide" id="more-dot"></span></button></nav>
+  </div>`);
+  app.querySelector('[data-skip]').onclick = (e) => { e.preventDefault(); document.getElementById('view').focus(); };
+  acts(app.querySelector('.shell'), {
+    sync: () => { if (navigator.onLine) outbox.flush(); else toast('Still offline — changes will sync automatically once you reconnect'); },
+    theme: (t) => {
+      const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+      localStorage.setItem('theme', next); applyTheme();
+      t.innerHTML = String(icon(next === 'dark' ? 'sun' : 'moon'));
+    },
+    more: () => modal({
+      title: 'Menu',
+      body: html`<div class="sheet-menu">${items.filter((i) => !TAB_PICK[S.me.role].includes(i.path)).map((i) =>
+        html`<a href="#${i.path}" data-act="__close">${icon(i.icon)}${i.label}${i.badge && i.badge() ? html`<span class="pill">${i.badge()}</span>` : ''}</a>`)}
+        <a href="#/profile" data-act="__close">${icon('user')}Profile</a></div>`,
+      acts: { __close: (t, e, close) => { close(); location.hash = t.getAttribute('href'); } },
+    }),
+  });
+  document.getElementById('backbtn').onclick = () => history.back();
+  window.addEventListener('scroll', () => document.getElementById('topbar')?.classList.toggle('scrolled', scrollY > 4), { passive: true });
+  // Warm up the code for the pages this person can open (cheap: modules are small and cached by the service worker).
+  const warm = (path) => { const m = match(path); if (m && !warmed.has(path)) { warmed.add(path); m.load().catch(() => {}); } };
+  app.querySelectorAll('[data-path]').forEach((a) => { a.addEventListener('pointerenter', () => warm(a.dataset.path), { once: true }); a.addEventListener('touchstart', () => warm(a.dataset.path), { once: true, passive: true }); });
+  (window.requestIdleCallback || ((f) => setTimeout(f, 1500)))(() => items.forEach((i) => warm(i.path)));
+  updateBadges();
+  updateSync();
+}
+
+const warmed = new Set();
+/** Refresh the signed-in user's avatar everywhere in the shell. */
+export function refreshAvatar() {
+  document.querySelectorAll('[data-me-avatar]').forEach((el) => {
+    const old = el.querySelector('.avatar');
+    if (old) old.outerHTML = String(avatar(S.me, el.dataset.meAvatar));
+  });
+  saveMe();
+}
+async function updateSync() {
+  const pill = document.getElementById('sync-pill');
+  if (!pill) return;
+  const n = await outbox.count();
+  pill.classList.toggle('hide', !n);
+  pill.classList.toggle('syncing', outbox.syncing);
+  pill.innerHTML = n ? String(html`${icon('refresh', 'sm')}<span>${n} to sync</span>`) : '';
+  pill.setAttribute('aria-label', `${n} offline change${n === 1 ? '' : 's'} waiting to sync`);
+}
+window.addEventListener('outbox:change', updateSync);
+window.addEventListener('outbox:flushed', () => route());
+window.addEventListener('outbox:synced', (e) => {
+  const r = e.detail.result;
+  if (r?.temp_password) showCredentials('Student account created (synced)', r.username, r.temp_password);
+});
+
+export function updateBadges() {
+  const set = (sel, n) => document.querySelectorAll(sel).forEach((el) => { el.textContent = n > 99 ? '99+' : n; el.classList.toggle('hide', !n); });
+  set('[data-badge="/inbox"]', S.unread);
+  set('#bell-dot', S.unread);
+  set('[data-badge="/approvals"]', S.approvals);
+  const tabsShown = TAB_PICK[S.me?.role] || [];
+  set('#more-dot', (tabsShown.includes('/approvals') ? 0 : S.approvals));
+}
+
+let routeToken = 0;
+let lastPath = null;
+let navFocus = false; // don't steal focus on the very first render
+async function route() {
+  if (!S.me) return;
+  if (!document.getElementById('view')) renderShell();
+  const { path, query } = currentPath();
+  const m = match(path);
+  const el = document.getElementById('view');
+  const token = ++routeToken;
+  document.querySelectorAll('[data-path]').forEach((a) => {
+    const p = a.dataset.path;
+    a.classList.toggle('on', p === '/' ? path === '/' : path === p || path.startsWith(p + '/'));
+  });
+  const deep = path.split('/').length > 2;
+  document.getElementById('backbtn').classList.toggle('hide', !deep);
+  document.querySelector('.logo-m').classList.toggle('hide', deep);
+  const allowed = m && (!m.perm || can(m.perm) || (m.rolesOnly || []).includes(S.me.role));
+  if (!allowed) {
+    el.innerHTML = String(html`<div class="empty" style="padding-top:80px">${icon('lock')}<b>Page not available</b><span class="small">You don't have access to this page.</span><br><br><a class="btn" href="#/">Go home</a></div>`);
+    setTitle('Not found');
+    return;
+  }
+  setTitle(m.title);
+  // fresh container so old listeners are dropped
+  const box = document.createElement('div');
+  const samePage = lastPath === path;
+  lastPath = path;
+  // Keep the current page on screen for a moment; only show a skeleton if loading is slow (avoids flashes).
+  const skelTimer = setTimeout(() => { if (token === routeToken && !box.isConnected) { box.innerHTML = String(pageSkeleton()); el.replaceChildren(box); } }, samePage ? 400 : 90);
+  if (!samePage) window.scrollTo(0, 0);
+  try {
+    const view = await m.load();
+    if (token !== routeToken) return;
+    const work = document.createElement('div');
+    const ctx = { el: work, params: m.params, query, path, setTitle, reload: () => route(), isCurrent: () => token === routeToken };
+    // Render into a detached container, then swap in one go.
+    const p = view(ctx);
+    // Views that render progressively (e.g. timers) still work: attach as soon as there is content or when done.
+    await p;
+    clearTimeout(skelTimer);
+    if (token !== routeToken) return;
+    if (!samePage) work.classList.add('view-in');
+    el.replaceChildren(work);
+    if (!samePage && navFocus) { el.focus({ preventScroll: true }); }
+    navFocus = true;
+  } catch (e) {
+    clearTimeout(skelTimer);
+    if (token !== routeToken) return;
+    if (e.status === 401 || e.status === 428) return;
+    el.replaceChildren(box);
+    box.innerHTML = String(html`<div class="empty" style="padding-top:60px">${icon('alert')}<b>Couldn't load this page</b><span class="small">${e.message}</span><br><br><button class="btn" id="retry">${icon('refresh')} Try again</button></div>`);
+    box.querySelector('#retry').onclick = () => route();
+  }
+}
+export function setTitle(t) {
+  const el = document.getElementById('ptitle');
+  if (el) el.textContent = t;
+  document.title = `${t} · ${S.school.name}`;
+}
+
+// ───── Session ─────
+async function loadMe() {
+  const r = await api('/auth/me', { quiet: true });
+  S.school = r.school || S.school;
+  S.me = r.user;
+  S.perms = r.perms || [];
+  S.bank = r.bank || null;
+  S.autoConfirm = !!r.auto_confirm;
+  return r;
+}
+function saveMe() {
+  if (!S.me) return localStorage.removeItem('msme');
+  localStorage.setItem('msme', JSON.stringify({ user: S.me, perms: S.perms, bank: S.bank, autoConfirm: S.autoConfirm, school: S.school }));
+}
+export async function boot() {
+  // Public pages (no sign-in): certificate verification from the QR code.
+  const vm = /^\/verify(?:\/([^/]+))?\/?$/.exec(location.pathname);
+  if (vm) return verifyView(app, vm[1] ? decodeURIComponent(vm[1]) : '');
+  // Instant start: draw the app from the last known session while we check it with the server.
+  const cached = !S.me && JSON.parse(localStorage.getItem('msme') || 'null');
+  if (cached?.user && !cached.user.must_change_password) {
+    Object.assign(S, { me: cached.user, perms: cached.perms || [], bank: cached.bank, autoConfirm: !!cached.autoConfirm, school: cached.school || S.school });
+    renderShell(); route();
+  }
+  let r;
+  try {
+    r = await loadMe();
+  } catch (e) {
+    if (cached?.user) { if (e.status === 0 || e.status === 504) { poll(); return; } } // offline: keep working from cache
+    const box = document.createElement('div'); app.replaceChildren(box);
+    app.innerHTML = String(html`<div class="empty" style="padding-top:120px">${icon('alert')}<b>Can't reach Marvel SMS</b><span class="small">${e.message}. Check your connection.</span><br><br><button class="btn primary" id="reload">Retry</button></div>`);
+    document.getElementById('reload').onclick = () => location.reload();
+    return;
+  }
+  if (!S.me) { saveMe(); invalidate(); return loginView(app, { school: S.school, maintenance: r.maintenance, onDone: boot }); }
+  if (S.me.must_change_password) { saveMe(); return changePasswordView(app, { forced: true, onDone: boot }); }
+  const sameUser = cached?.user?.id === S.me.id && cached?.user?.role === S.me.role && JSON.stringify(cached.perms) === JSON.stringify(S.perms);
+  saveMe();
+  if (!sameUser || !document.getElementById('view')) { renderShell(); route(); }
+  else refreshAvatar();
+  poll();
+  outbox.flush();
+}
+export async function logout() {
+  await post('/auth/logout').catch(() => {});
+  await caches?.delete('marvel-api').catch(() => {});
+  invalidate();
+  S.me = null;
+  localStorage.removeItem('msme');
+  location.hash = '/';
+  boot();
+}
+
+let pollTimer;
+async function poll() {
+  clearTimeout(pollTimer);
+  if (!S.me) return;
+  if (document.visibilityState === 'visible' && navigator.onLine) {
+    try {
+      S.unread = (await get('/notifications/unread-count', { fresh: true })).n;
+      if (can('approvals.decide')) S.approvals = (await get('/approvals?status=pending', { fresh: true })).length;
+      updateBadges();
+    } catch { /* ignore */ }
+  }
+  pollTimer = setTimeout(poll, 120_000);
+}
+export const refreshBadges = poll;
+
+window.addEventListener('hashchange', route);
+window.addEventListener('popstate', () => { if (location.pathname.startsWith('/verify')) boot(); });
+window.addEventListener('auth:lost', () => { if (S.me) { S.me = null; localStorage.removeItem('msme'); invalidate(); toast('Your session ended. Please sign in again.'); boot(); } });
+window.addEventListener('auth:must-change', () => { if (S.me) boot(); });
+window.addEventListener('app:maintenance', (e) => { if (S.me && S.me.role !== 'developer') { S.me = null; app.innerHTML = String(html`<div class="empty" style="padding-top:120px">${icon('tool')}<b>Under maintenance</b><span class="small">${e.detail}</span></div>`); } });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') poll(); });
+
+// ───── Offline indicator ─────
+function netStatus() {
+  let bar = document.querySelector('.offline-bar');
+  if (!navigator.onLine) {
+    if (!bar) { bar = document.createElement('div'); bar.className = 'offline-bar'; bar.setAttribute('role', 'status'); bar.innerHTML = String(html`${icon('wifioff', 'sm')} Offline · changes sync when you reconnect`); document.body.append(bar); }
+    document.body.classList.add('is-offline');
+  } else if (bar) { bar.remove(); document.body.classList.remove('is-offline'); toast('Back online', 'ok'); invalidate(); outbox.flush().then(() => route()); }
+}
+window.addEventListener('online', netStatus);
+window.addEventListener('offline', netStatus);
+
+// ───── PWA ─────
+window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); S.installEvt = e; window.dispatchEvent(new CustomEvent('app:installable')); });
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
+}
+
+boot();
+netStatus();

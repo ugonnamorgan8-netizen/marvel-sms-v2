@@ -1,0 +1,325 @@
+const router = require('express').Router();
+const bcrypt = require('bcryptjs');
+const db = require('../db');
+const audit = require('../audit');
+const { requirePerm, can, MANAGEABLE, ROLE_LABEL } = require('../auth');
+const { notify, studentSummaries, progressOf, eligibility } = require('../services');
+const { h, str, num, date, id, oneOf, bad, forbidden, notFound, tempPassword, ipOf } = require('../util');
+
+// ───────────────────────── Students ─────────────────────────
+const TRAINING = ['enrolled', 'in_training', 'completed', 'certified', 'withdrawn'];
+
+function decorate(s) {
+  return { ...s, progress: progressOf(s), ...eligibility(s) };
+}
+
+async function assertStudentAccess(user, studentId) {
+  if (user.role === 'student') {
+    if (user.id !== studentId) throw forbidden();
+    return;
+  }
+  if (user.role === 'instructor') {
+    const ok = await db.one('SELECT 1 FROM student_profiles WHERE user_id = $1 AND instructor_id = $2', [studentId, user.id]);
+    if (!ok) throw forbidden('This student is not assigned to you');
+    return;
+  }
+  if (!can(user, 'students.view')) throw forbidden();
+}
+
+router.get('/students', requirePerm('students.view'), h(async (req, res) => {
+  const where = [];
+  const params = [];
+  if (req.user.role === 'instructor') { params.push(req.user.id); where.push(`sp.instructor_id = $${params.length}`); }
+  if (req.query.status) { params.push(req.query.status); where.push(`sp.training_status = $${params.length}`); }
+  if (req.query.q) {
+    params.push(`%${String(req.query.q).toLowerCase()}%`);
+    where.push(`(lower(u.full_name) LIKE $${params.length} OR lower(sp.student_code) LIKE $${params.length} OR u.phone LIKE $${params.length})`);
+  }
+  const rows = await studentSummaries(where.join(' AND ') || 'TRUE', params);
+  res.json(rows.map(decorate));
+}));
+
+async function studentDetail(sid) {
+  const [s] = await studentSummaries('u.id = $1', [sid]);
+  if (!s) throw notFound('Student');
+  const [charges, payments, sessions, attempts] = await Promise.all([
+    db.many(`SELECT c.*, u.full_name AS created_by_name FROM charges c LEFT JOIN users u ON u.id = c.created_by
+              WHERE student_id = $1 ORDER BY created_at`, [sid]),
+    db.many(`SELECT p.id, p.receipt_no, p.amount, p.method, p.paid_on, p.status, p.bank_reference, p.purpose, p.flags,
+                    p.created_at, p.confirmed_at, p.reject_reason, p.proof_id, cu.full_name AS confirmed_by_name
+               FROM payments p LEFT JOIN users cu ON cu.id = p.confirmed_by
+              WHERE student_id = $1 ORDER BY created_at DESC`, [sid]),
+    db.many(`SELECT t.*, i.full_name AS instructor_name, v.name AS vehicle_name
+               FROM training_sessions t LEFT JOIN users i ON i.id = t.instructor_id LEFT JOIN vehicles v ON v.id = t.vehicle_id
+              WHERE student_id = $1 ORDER BY scheduled_at DESC`, [sid]),
+    db.many(`SELECT a.id, a.exam_id, e.title, a.started_at, a.submitted_at, a.score, a.total, a.percent, a.passed
+               FROM cbt_attempts a JOIN cbt_exams e ON e.id = a.exam_id
+              WHERE student_id = $1 ORDER BY started_at DESC`, [sid]),
+  ]);
+  return { student: decorate(s), charges, payments, sessions, attempts };
+}
+
+router.get('/students/me', h(async (req, res) => {
+  if (req.user.role !== 'student') throw forbidden();
+  res.json(await studentDetail(req.user.id));
+}));
+
+router.get('/students/:id', h(async (req, res) => {
+  const sid = id(req.params.id);
+  await assertStudentAccess(req.user, sid);
+  res.json(await studentDetail(sid));
+}));
+
+function studentFields(b) {
+  return {
+    full_name: str(b.full_name, 'Full name', { required: true, max: 120, min: 3 }),
+    certificate_name: str(b.certificate_name, 'Name on certificate', { max: 120 }),
+    phone: str(b.phone, 'Phone', { max: 30 }),
+    email: str(b.email, 'Email', { max: 120 }),
+    gender: oneOf(b.gender, 'Gender', ['male', 'female']),
+    dob: date(b.dob, 'Date of birth'),
+    address: str(b.address, 'Address', { max: 300 }),
+    next_of_kin: str(b.next_of_kin, 'Next of kin', { max: 120 }),
+    next_of_kin_phone: str(b.next_of_kin_phone, 'Next of kin phone', { max: 30 }),
+    license_class: str(b.license_class, 'Licence class', { max: 20 }),
+    dssp_ref: str(b.dssp_ref, 'DSSP / FRSC reference', { max: 60 }),
+    instructor_id: num(b.instructor_id, 'Instructor', { int: true, min: 1 }),
+    course_id: num(b.course_id, 'Course', { int: true, min: 1 }),
+    start_date: date(b.start_date, 'Start date'),
+    notes: str(b.notes, 'Notes', { max: 1000 }),
+  };
+}
+
+async function checkInstructor(c, iid) {
+  if (!iid) return;
+  const i = await c.one(`SELECT 1 FROM users WHERE id = $1 AND role = 'instructor' AND status = 'active'`, [iid]);
+  if (!i) throw bad('Selected instructor is not an active instructor');
+}
+
+router.post('/students', requirePerm('students.manage'), h(async (req, res) => {
+  const f = studentFields(req.body);
+  if (!f.course_id) throw bad('Course is required');
+  const pw = tempPassword();
+  const hash = await bcrypt.hash(pw, 10);
+  const out = await db.tx(async (c) => {
+    const course = await c.one('SELECT * FROM courses WHERE id = $1 AND active', [f.course_id]);
+    if (!course) throw bad('Course not found or inactive');
+    await checkInstructor(c, f.instructor_id);
+    const seq = (await c.one(`SELECT nextval('student_code_seq') AS n`)).n;
+    const year = new Date().getFullYear().toString().slice(2);
+    const code = `MDS${year}-${String(seq).padStart(4, '0')}`;
+    const u = await c.one(
+      `INSERT INTO users (username, password_hash, role, full_name, phone, email, created_by)
+       VALUES ($1,$2,'student',$3,$4,$5,$6) RETURNING id`,
+      [code, hash, f.full_name, f.phone, f.email, req.user.id]);
+    const start = f.start_date || new Date().toISOString().slice(0, 10);
+    await c.query(
+      `INSERT INTO student_profiles (user_id, student_code, certificate_name, gender, dob, address, next_of_kin,
+         next_of_kin_phone, license_class, dssp_ref, course_id, instructor_id, start_date, expected_end_date, notes)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::date,$13::date + $14::int,$15)`,
+      [u.id, code, f.certificate_name || f.full_name, f.gender, f.dob, f.address, f.next_of_kin, f.next_of_kin_phone,
+       f.license_class, f.dssp_ref, f.course_id, f.instructor_id, start, course.duration_days, f.notes]);
+    await c.query(
+      `INSERT INTO charges (student_id, kind, description, amount, created_by, approved_by)
+       VALUES ($1,'course',$2,$3,$4,$4)`, [u.id, `${course.name} — course fee`, course.fee, req.user.id]);
+    await audit.log(req, 'student.created', 'student', u.id, { code, full_name: f.full_name, course: course.name, fee: course.fee }, c);
+    await notify({ user: u.id }, { title: 'Welcome to Marvel Driving School', body: `Your student ID is ${code}. Track your lessons, payments and exams here.`, kind: 'info', link: '#/' }, c);
+    if (f.instructor_id) await notify({ user: f.instructor_id }, { title: 'New student assigned', body: `${f.full_name} (${code}) has been assigned to you.`, kind: 'info', link: `#/students/${u.id}` }, c);
+    return { id: u.id, username: code };
+  });
+  res.status(201).json({ ...out, temp_password: pw });
+}));
+
+router.put('/students/:id', requirePerm('students.manage'), h(async (req, res) => {
+  const sid = id(req.params.id);
+  const f = studentFields(req.body);
+  const result = await db.tx(async (c) => {
+    const before = await c.one(`SELECT u.full_name, u.phone, u.email, sp.* FROM users u JOIN student_profiles sp ON sp.user_id = u.id WHERE u.id = $1 FOR UPDATE`, [sid]);
+    if (!before) throw notFound('Student');
+    await checkInstructor(c, f.instructor_id);
+    const courseChanged = f.course_id && f.course_id !== before.course_id;
+    if (courseChanged && !['ceo', 'admin'].includes(req.user.role)) throw forbidden('Only an admin or the CEO can change a student\'s course');
+    await c.query('UPDATE users SET full_name=$2, phone=$3, email=$4 WHERE id=$1', [sid, f.full_name, f.phone, f.email]);
+    await c.query(
+      `UPDATE student_profiles SET certificate_name=$2, gender=$3, dob=$4, address=$5, next_of_kin=$6, next_of_kin_phone=$7,
+         license_class=$8, dssp_ref=$9, instructor_id=$10, notes=$11, start_date=COALESCE($12::date, start_date)
+       WHERE user_id=$1`,
+      [sid, f.certificate_name || f.full_name, f.gender, f.dob, f.address, f.next_of_kin, f.next_of_kin_phone,
+       f.license_class, f.dssp_ref, f.instructor_id, f.notes, f.start_date]);
+    if (courseChanged) {
+      const course = await c.one('SELECT * FROM courses WHERE id = $1', [f.course_id]);
+      if (!course) throw bad('Course not found');
+      await c.query(`UPDATE charges SET status='void', void_reason='Course changed' WHERE student_id=$1 AND kind='course' AND status='active'`, [sid]);
+      await c.query(`INSERT INTO charges (student_id, kind, description, amount, created_by, approved_by) VALUES ($1,'course',$2,$3,$4,$4)`,
+        [sid, `${course.name} — course fee`, course.fee, req.user.id]);
+      await c.query(`UPDATE student_profiles SET course_id=$2, expected_end_date = start_date + $3::int WHERE user_id=$1`, [sid, course.id, course.duration_days]);
+    } else if (f.start_date && f.start_date !== before.start_date) {
+      await c.query(`UPDATE student_profiles sp SET expected_end_date = sp.start_date + c.duration_days FROM courses c WHERE c.id = sp.course_id AND sp.user_id=$1`, [sid]);
+    }
+    const changed = {};
+    for (const k of Object.keys(f)) if (f[k] !== undefined && String(f[k] ?? '') !== String(before[k] ?? '')) changed[k] = { from: before[k], to: f[k] };
+    await audit.log(req, 'student.updated', 'student', sid, changed, c);
+    if (f.instructor_id && f.instructor_id !== before.instructor_id) {
+      await notify({ user: f.instructor_id }, { title: 'New student assigned', body: `${f.full_name} has been assigned to you.`, link: `#/students/${sid}` }, c);
+    }
+    if (courseChanged) await notify({ role: 'ceo' }, { title: 'Course changed', body: `${req.user.full_name} changed ${f.full_name}'s course. Fees were re-billed.`, kind: 'alert', link: `#/students/${sid}`, by: req.user.id }, c);
+    return { ok: true };
+  });
+  res.json(result);
+}));
+
+router.post('/students/:id/status', requirePerm('students.manage'), h(async (req, res) => {
+  const sid = id(req.params.id);
+  const training_status = oneOf(req.body.training_status, 'Training status', TRAINING);
+  const account = oneOf(req.body.account, 'Account status', ['active', 'suspended']);
+  if (training_status === 'certified') throw bad('Students become certified when their certificate is approved');
+  await db.tx(async (c) => {
+    if (training_status) {
+      await c.query(`UPDATE student_profiles SET training_status = $2,
+                       completed_at = CASE WHEN $2 = 'completed' THEN now() ELSE completed_at END WHERE user_id = $1`, [sid, training_status]);
+    }
+    if (account) await c.query(`UPDATE users SET status = $2, token_version = token_version + 1 WHERE id = $1 AND role = 'student'`, [sid, account]);
+    await audit.log(req, 'student.status_changed', 'student', sid, { training_status, account }, c);
+  });
+  res.json({ ok: true });
+}));
+
+router.post('/students/:id/reset-password', requirePerm('students.manage'), h(async (req, res) => {
+  const sid = id(req.params.id);
+  const pw = tempPassword();
+  const r = await db.one(
+    `UPDATE users SET password_hash=$2, must_change_password=true, token_version=token_version+1, failed_logins=0, locked_until=NULL
+      WHERE id=$1 AND role='student' RETURNING username`, [sid, await bcrypt.hash(pw, 10)]);
+  if (!r) throw notFound('Student');
+  await audit.log(req, 'student.password_reset', 'student', sid);
+  res.json({ username: r.username, temp_password: pw });
+}));
+
+// ───────────────────────── Staff ─────────────────────────
+router.get('/staff', requirePerm('staff.view', 'students.manage', 'sessions.schedule'), h(async (req, res) => {
+  const full = can(req.user, 'staff.view');
+  const rows = await db.many(
+    `SELECT u.id, u.username, u.role, u.full_name, u.phone, u.email, u.status, u.last_login_at, u.last_seen_at, u.created_at,
+            a.clock_in, a.clock_out, CASE WHEN u.avatar_upload_id IS NOT NULL THEN 'up:' || u.avatar_upload_id ELSE u.avatar_preset END AS avatar,
+            (SELECT count(*) FROM student_profiles sp WHERE sp.instructor_id = u.id AND sp.training_status IN ('enrolled','in_training')) AS active_students
+       FROM users u
+       LEFT JOIN staff_attendance a ON a.user_id = u.id AND a.day = (now() AT TIME ZONE $1)::date
+      WHERE u.role <> 'student' ${req.user.role === 'developer' ? '' : "AND u.role <> 'developer'"}
+      ORDER BY array_position(ARRAY['developer','ceo','admin','receptionist','instructor'], u.role), u.full_name`, [db.TZ]);
+  res.json(full ? rows : rows.filter((r) => r.role === 'instructor' && r.status === 'active')
+    .map(({ id, full_name, role, active_students }) => ({ id, full_name, role, active_students })));
+}));
+
+function assertCanManage(actor, role) {
+  if (!(MANAGEABLE[actor.role] || []).includes(role)) throw forbidden(`You cannot manage ${ROLE_LABEL[role] || role} accounts`);
+}
+
+router.post('/staff', requirePerm('staff.manage'), h(async (req, res) => {
+  const role = oneOf(req.body.role, 'Role', ['developer', 'ceo', 'admin', 'receptionist', 'instructor'], { required: true });
+  assertCanManage(req.user, role);
+  const full_name = str(req.body.full_name, 'Full name', { required: true, min: 3, max: 120 });
+  const username = str(req.body.username, 'Username', { required: true, min: 3, max: 40 }).toLowerCase();
+  if (!/^[a-z0-9._-]+$/.test(username)) throw bad('Username may only contain letters, numbers, dot, dash and underscore');
+  const phone = str(req.body.phone, 'Phone', { max: 30 });
+  const email = str(req.body.email, 'Email', { max: 120 });
+  const exists = await db.one('SELECT 1 FROM users WHERE lower(username) = $1', [username]);
+  if (exists) throw bad('That username is taken');
+  const pw = tempPassword();
+  const u = await db.one(
+    `INSERT INTO users (username, password_hash, role, full_name, phone, email, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
+    [username, await bcrypt.hash(pw, 10), role, full_name, phone, email, req.user.id]);
+  await audit.log(req, 'staff.created', 'user', u.id, { username, role, full_name });
+  if (req.user.role !== 'ceo') {
+    await notify({ role: 'ceo' }, { title: 'New staff account', body: `${req.user.full_name} created a ${ROLE_LABEL[role]} account for ${full_name}.`, kind: 'alert', link: '#/staff', by: req.user.id });
+  }
+  res.status(201).json({ id: u.id, username, temp_password: pw });
+}));
+
+router.put('/staff/:id', requirePerm('staff.manage'), h(async (req, res) => {
+  const uid = id(req.params.id);
+  const target = await db.one(`SELECT * FROM users WHERE id = $1 AND role <> 'student'`, [uid]);
+  if (!target) throw notFound('Staff member');
+  assertCanManage(req.user, target.role);
+  const role = oneOf(req.body.role, 'Role', ['developer', 'ceo', 'admin', 'receptionist', 'instructor']) || target.role;
+  assertCanManage(req.user, role);
+  if (uid === req.user.id && role !== target.role) throw bad('You cannot change your own role');
+  const full_name = str(req.body.full_name, 'Full name', { required: true, min: 3, max: 120 });
+  const phone = str(req.body.phone, 'Phone', { max: 30 });
+  const email = str(req.body.email, 'Email', { max: 120 });
+  await db.query(`UPDATE users SET full_name=$2, phone=$3, email=$4, role=$5,
+                    token_version = token_version + CASE WHEN role <> $5 THEN 1 ELSE 0 END WHERE id=$1`,
+    [uid, full_name, phone, email, role]);
+  await audit.log(req, 'staff.updated', 'user', uid, { role: role !== target.role ? { from: target.role, to: role } : undefined, full_name });
+  if (role !== target.role && req.user.role !== 'ceo') {
+    await notify({ role: 'ceo' }, { title: 'Staff role changed', body: `${req.user.full_name} changed ${full_name}'s role from ${ROLE_LABEL[target.role]} to ${ROLE_LABEL[role]}.`, kind: 'alert', link: '#/staff', by: req.user.id });
+  }
+  res.json({ ok: true });
+}));
+
+router.post('/staff/:id/:action', requirePerm('staff.manage'), h(async (req, res) => {
+  const uid = id(req.params.id);
+  oneOf(req.params.action, 'Action', ['suspend', 'activate', 'reset-password', 'force-logout'], { required: true });
+  const target = await db.one(`SELECT * FROM users WHERE id = $1 AND role <> 'student'`, [uid]);
+  if (!target) throw notFound('Staff member');
+  assertCanManage(req.user, target.role);
+  if (uid === req.user.id) throw bad('Use your profile page to manage your own account');
+  const a = req.params.action;
+  let out = { ok: true };
+  if (a === 'suspend') await db.query(`UPDATE users SET status='suspended', token_version=token_version+1 WHERE id=$1`, [uid]);
+  if (a === 'activate') await db.query(`UPDATE users SET status='active', failed_logins=0, locked_until=NULL WHERE id=$1`, [uid]);
+  if (a === 'force-logout') await db.query(`UPDATE users SET token_version=token_version+1 WHERE id=$1`, [uid]);
+  if (a === 'reset-password') {
+    const pw = tempPassword();
+    await db.query(`UPDATE users SET password_hash=$2, must_change_password=true, token_version=token_version+1, failed_logins=0, locked_until=NULL WHERE id=$1`,
+      [uid, await bcrypt.hash(pw, 10)]);
+    out = { username: target.username, temp_password: pw };
+  }
+  await audit.log(req, `staff.${a.replace('-', '_')}`, 'user', uid, { username: target.username, role: target.role });
+  if (req.user.role !== 'ceo') {
+    await notify({ role: 'ceo' }, { title: 'Staff account action', body: `${req.user.full_name} performed "${a}" on ${target.full_name} (${ROLE_LABEL[target.role]}).`, kind: 'alert', link: '#/staff', by: req.user.id });
+  }
+  res.json(out);
+}));
+
+router.get('/staff/:id/activity', requirePerm('staff.view'), h(async (req, res) => {
+  const uid = id(req.params.id);
+  const [user, actions, logins, attendance] = await Promise.all([
+    db.one(`SELECT id, username, role, full_name, phone, email, status, last_login_at, last_seen_at, CASE WHEN avatar_upload_id IS NOT NULL THEN 'up:' || avatar_upload_id ELSE avatar_preset END AS avatar FROM users WHERE id=$1`, [uid]),
+    db.many('SELECT id, at, action, entity, entity_id, details, ip FROM audit_log WHERE actor_id=$1 ORDER BY id DESC LIMIT 100', [uid]),
+    db.many('SELECT at, success, reason, ip, user_agent FROM login_events WHERE user_id=$1 ORDER BY id DESC LIMIT 30', [uid]),
+    db.many('SELECT day, clock_in, clock_out, ip_in FROM staff_attendance WHERE user_id=$1 ORDER BY day DESC LIMIT 31', [uid]),
+  ]);
+  if (!user) throw notFound('User');
+  res.json({ user, actions, logins, attendance });
+}));
+
+// ───────────────────────── Attendance ─────────────────────────
+router.get('/attendance/me', h(async (req, res) => {
+  res.json(await db.one(`SELECT * FROM staff_attendance WHERE user_id=$1 AND day=(now() AT TIME ZONE $2)::date`, [req.user.id, db.TZ]));
+}));
+router.post('/attendance/clock-in', requirePerm('attendance.clock'), h(async (req, res) => {
+  const r = await db.one(
+    `INSERT INTO staff_attendance (user_id, day, ip_in) VALUES ($1, (now() AT TIME ZONE $2)::date, $3)
+     ON CONFLICT (user_id, day) DO NOTHING RETURNING *`, [req.user.id, db.TZ, ipOf(req)]);
+  if (!r) throw bad('You have already clocked in today');
+  await audit.log(req, 'attendance.clock_in', 'user', req.user.id);
+  res.json(r);
+}));
+router.post('/attendance/clock-out', requirePerm('attendance.clock'), h(async (req, res) => {
+  const r = await db.one(
+    `UPDATE staff_attendance SET clock_out=now(), ip_out=$3 WHERE user_id=$1 AND day=(now() AT TIME ZONE $2)::date AND clock_out IS NULL RETURNING *`,
+    [req.user.id, db.TZ, ipOf(req)]);
+  if (!r) throw bad('You are not clocked in');
+  await audit.log(req, 'attendance.clock_out', 'user', req.user.id);
+  res.json(r);
+}));
+router.get('/attendance', requirePerm('attendance.view'), h(async (req, res) => {
+  const from = date(req.query.from, 'From') || new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10);
+  const to = date(req.query.to, 'To') || new Date().toISOString().slice(0, 10);
+  res.json(await db.many(
+    `SELECT a.*, u.full_name, u.role, round(extract(epoch FROM (COALESCE(a.clock_out, now()) - a.clock_in))/3600, 1)::float AS hours
+       FROM staff_attendance a JOIN users u ON u.id = a.user_id
+      WHERE a.day BETWEEN $1 AND $2 ORDER BY a.day DESC, u.full_name`, [from, to]));
+}));
+
+module.exports = { router, assertStudentAccess, studentDetail };
