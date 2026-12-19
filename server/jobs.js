@@ -34,6 +34,7 @@ async function runDaily(d) {
   const out = {};
 
   // 0. Housekeeping: idempotency keys only need to outlive offline replays.
+  out.messages_pruned = (await db.query(`UPDATE outbound_messages SET body='', title='' WHERE created_at < now() - interval '90 days' AND body <> ''`)).rowCount;
   out.rate_limits_pruned = (await db.query(`DELETE FROM rate_limits WHERE reset_at < now() - interval '1 day'`)).rowCount;
   out.idempotency_pruned = (await db.query(`DELETE FROM idempotency_keys WHERE created_at < now() - interval '14 days'`)).rowCount;
 
@@ -117,6 +118,8 @@ async function runDaily(d) {
 
 function start() {
   setInterval(maybeRunDaily, 60 * 60_000).unref();
+  // Long-running servers also sweep the WhatsApp/SMS queue (retries, quiet-hours releases) every minute.
+  setInterval(() => require('./messaging').kick(), 60_000).unref();
 }
 
 module.exports = { maybeRunDaily, start };

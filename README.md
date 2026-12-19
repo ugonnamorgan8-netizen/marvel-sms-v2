@@ -67,6 +67,8 @@ The app runs as one serverless function (`api/index.js`) behind Vercel's CDN, wh
    | `NODE_ENV` | `production` | `production` |
    | `TRUST_PROXY` | `1` | `1` |
    | `BOOTSTRAP_DEV_*`, `BOOTSTRAP_CEO_*` | first-run accounts | — |
+   | `TERMII_API_KEY`, `TERMII_SENDER_ID` | SMS (optional, see below) | — |
+   | `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID` | WhatsApp (optional, see below) | — |
 
    Scoping matters: the build runs the database migration, so a preview deployment must never get the production URLs.
 3. Deploy. The build runs `npm run vercel-build`, which migrates the schema and applies the least-privilege grants. Functions run in **Frankfurt (`fra1`)**, next to Neon, so each query takes about 1–2 ms.
@@ -153,6 +155,25 @@ Safety checks:
 
 Supported alert formats: GTBank, Zenith, Access, UBA and First Bank SMS styles, plus HTML alert emails. Others can be checked with **Test with a real alert**.
 
+## WhatsApp and SMS notifications (Settings → WhatsApp & SMS)
+
+Every in-app notification (payment confirmed, lesson booked or tomorrow, missed lesson, exam result, certificate ready, balance reminder, fraud alerts, announcements) can also go to the person's phone.
+
+* **Delivery:** WhatsApp first; if the number isn't on WhatsApp, the same message goes out by SMS automatically. You can also choose both channels, WhatsApp only, or SMS only.
+* **Control:** the CEO (and developer) choose which kinds of message go out, set a **daily limit** as a cost ceiling (the CEO is alerted when it is reached), and set **quiet hours** during which only urgent alerts are sent; everything else waits until morning.
+* **Per person:** each user can turn WhatsApp or SMS off under Profile. People without a phone number only get in-app notifications. Phone numbers are validated (080…, +234…, or any international `+` number).
+* **Reliable:** messages wait in a queue (`outbound_messages`) and are retried up to 3 times with back-off. They are sent right after the request that created them, by a 1-minute sweep on a normal server, and by the daily cron on Vercel. The send log shows each message's status but only the last 4 digits of the number, and message text is cleared after 90 days.
+* **Off by default.** Nothing is sent until a provider is connected and the switch is turned on.
+
+Providers (keys go in environment variables only, never in the database):
+
+| Channel | Provider | Variables | Notes |
+|---|---|---|---|
+| SMS | [Termii](https://termii.com) | `TERMII_API_KEY`, `TERMII_SENDER_ID`, optional `TERMII_CHANNEL` (`dnd` default, or `generic`) | Needs an approved sender ID; the DND route reaches numbers on Do-Not-Disturb. |
+| WhatsApp | Meta WhatsApp Cloud API | `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, optional `WHATSAPP_TEMPLATE` (`school_update`), `WHATSAPP_TEMPLATE_LANG` (`en`) | Create a **Utility** template named `school_update` with the body `Hello {{1}}, {{2}}`. Use a permanent system-user token. |
+
+The setup steps are also shown in the app under Settings → WhatsApp & SMS, with a **Send test** button.
+
 ## Anti-fraud controls
 
 | Risk | Control |
@@ -187,7 +208,7 @@ Supported alert formats: GTBank, Zenith, Access, UBA and First Bank SMS styles, 
 * ✅ Admin dashboards and activity/audit logs
 * ✅ Training session tracking, with two-sided verification and a completion countdown
 * ✅ Financial records: charges ledger, payments, expenses, reconciliation
-* ✅ Smart notifications: broadcast, by role, per student, plus automatic ones (payment confirmed, lesson tomorrow, missed lesson, 7- and 1-day course countdown, weekly balance reminder, CEO fraud alerts)
+* ✅ Smart notifications (in the app, plus WhatsApp and SMS): broadcast, by role, per student, plus automatic ones (payment confirmed, lesson tomorrow, missed lesson, 7- and 1-day course countdown, weekly balance reminder, CEO fraud alerts)
 * ✅ CBT: question bank (bulk import and a starter pack), timed exams with a server-enforced clock, random question draw, auto-scoring, answer review
 * ✅ Certificates generated automatically on completion from a CEO/developer-editable design, with QR verification, a PDF name list and CEO approval
 * ✅ PDF reports: financial, students, outstanding, training/instructor, daily close, student statement, receipts
@@ -211,6 +232,7 @@ server/
   jobs.js           daily reminders and fraud sweeps
   pdf.js            receipts, statements, reports
   certs.js          certificate designs, rendering (QR), automatic issue
+  messaging.js      WhatsApp (Meta Cloud API) + SMS (Termii) queue, fallback, quiet hours, daily cap
   idempotency.js    exactly-once writes for retries/offline replays
   routes/           auth · people · finance · training · academy (CBT/certs/notifications) · insights (dashboards/reports/oversight/system) · public (verify/enquiries)
 public/

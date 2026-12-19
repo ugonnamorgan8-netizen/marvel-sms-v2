@@ -18,6 +18,9 @@ const pool = new Pool({
   connectionTimeoutMillis: 15_000, // Neon may need a moment to wake from scale-to-zero
 });
 pool.on('error', (e) => console.error('[db] idle client error', e.message));
+// A connection dropped while checked out (network blip, Neon restart) must not crash the server:
+// log it; the query in flight fails normally and the broken client is discarded on release.
+pool.on('connect', (c) => c.on('error', (e) => console.error('[db] connection error', e.message)));
 
 const TZ = process.env.APP_TIMEZONE || 'Africa/Lagos';
 
@@ -36,6 +39,7 @@ async function many(text, params) {
 /** Run fn(client) inside a transaction. client has the same one/many/query helpers. */
 async function tx(fn) {
   const c = await pool.connect();
+  let broken = false;
   const wrap = {
     query: (t, p) => c.query(t, p),
     one: async (t, p) => (await c.query(t, p)).rows[0] || null,
@@ -47,10 +51,11 @@ async function tx(fn) {
     await c.query('COMMIT');
     return out;
   } catch (e) {
-    await c.query('ROLLBACK').catch(() => {});
+    broken = /^E[A-Z]+$/.test(e.code || '') || /Connection terminated/i.test(e.message || ''); // network failure, not SQL/app error
+    if (!broken) await c.query('ROLLBACK').catch(() => {});
     throw e;
   } finally {
-    c.release();
+    c.release(broken || undefined);
   }
 }
 

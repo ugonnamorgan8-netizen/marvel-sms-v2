@@ -27,6 +27,7 @@ const DEFAULT_SETTINGS = {
     { kind: 'materials', description: 'Course materials', amount: 0 },
   ],
   // Automatic payment confirmation from the school's bank alerts (SMS/email forwarded to the app).
+  messaging: { enabled: false, mode: 'whatsapp_then_sms', kinds: { payment: true, session: true, exam: true, alert: true, info: true }, daily_limit: 300, quiet: { start: '21:00', end: '07:00' } },
   bank_feed: { enabled: false, auto_confirm: true, token_hash: null, token_hint: null, token_created_at: null, allowed_senders: [] },
   maintenance: { on: false, message: 'We are performing scheduled maintenance. Please check back shortly.' },
   jobs: { last_daily_run: null },
@@ -58,17 +59,24 @@ async function setSetting(key, value, userId, client = db) {
  * Send a notification.
  *   to: { all: true } | { role: 'ceo' } | { user: 12 } | { roles: ['ceo','admin'] }
  */
-async function notify(to, { title, body, kind = 'info', link = null, by = null }, client = db) {
-  const ins = (audience, role, user) =>
-    client.query(
+async function notify(to, { title, body, kind = 'info', link = null, by = null }, client = db, { noMessaging = false } = {}) {
+  const s = noMessaging ? null : await getSettings();
+  const ins = async (audience, role, user, msgTo) => {
+    const r = await client.query(
       `INSERT INTO notifications (title, body, kind, audience, target_role, target_user_id, link, created_by)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
       [title, body, kind, audience, role, user, link, by]
     );
-  if (to.all) return ins('all', null, null);
-  if (to.user) return ins('user', null, to.user);
-  if (to.role) return ins('role', to.role, null);
-  if (to.roles) for (const r of to.roles) await ins('role', r, null);
+    // Also queue WhatsApp/SMS copies (same transaction, so a rolled-back action sends nothing).
+    if (s?.messaging?.enabled) {
+      const c = client.many ? client : db;
+      await require('./messaging').enqueue(c, msgTo, { id: r.rows[0].id, title, body, kind, link, by }, s);
+    }
+  };
+  if (to.all) return ins('all', null, null, { all: true });
+  if (to.user) return ins('user', null, to.user, { user: to.user });
+  if (to.role) return ins('role', to.role, null, { role: to.role });
+  if (to.roles) for (const r of to.roles) await ins('role', r, null, { role: r });
 }
 
 /** Progress + balance snapshot for one or many students. */

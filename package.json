@@ -1,6 +1,6 @@
 {
   "name": "marvel-sms",
-  "version": "3.2.0",
+  "version": "3.3.0",
   "private": true,
   "description": "Marvel Driving School Management System (PWA) — Express + Neon Postgres",
   "main": "server/index.js",
@@ -17,6 +17,7 @@
   },
   "license": "UNLICENSED",
   "dependencies": {
+    "@vercel/functions": "^4.0.5",
     "bcryptjs": "^3.0.3",
     "compression": "^1.8.2",
     "cookie-parser": "^1.4.7",

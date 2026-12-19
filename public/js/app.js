@@ -249,11 +249,12 @@ async function loadMe() {
   S.perms = r.perms || [];
   S.bank = r.bank || null;
   S.autoConfirm = !!r.auto_confirm;
+  S.messaging = r.messaging || null;
   return r;
 }
 function saveMe() {
   if (!S.me) return localStorage.removeItem('msme');
-  localStorage.setItem('msme', JSON.stringify({ user: S.me, perms: S.perms, bank: S.bank, autoConfirm: S.autoConfirm, school: S.school }));
+  localStorage.setItem('msme', JSON.stringify({ user: S.me, perms: S.perms, bank: S.bank, autoConfirm: S.autoConfirm, messaging: S.messaging, school: S.school }));
 }
 export async function boot() {
   // Public pages (no sign-in): certificate verification from the QR code.
@@ -262,7 +263,7 @@ export async function boot() {
   // Instant start: draw the app from the last known session while we check it with the server.
   const cached = !S.me && JSON.parse(localStorage.getItem('msme') || 'null');
   if (cached?.user && !cached.user.must_change_password) {
-    Object.assign(S, { me: cached.user, perms: cached.perms || [], bank: cached.bank, autoConfirm: !!cached.autoConfirm, school: cached.school || S.school });
+    Object.assign(S, { me: cached.user, perms: cached.perms || [], bank: cached.bank, autoConfirm: !!cached.autoConfirm, messaging: cached.messaging || null, school: cached.school || S.school });
     renderShell(); route();
   }
   let r;

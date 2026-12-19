@@ -402,6 +402,33 @@ CREATE TABLE IF NOT EXISTS bank_alerts (
 );
 CREATE INDEX IF NOT EXISTS bank_alerts_status_idx ON bank_alerts (status, received_at DESC);
 CREATE INDEX IF NOT EXISTS bank_alerts_amount_idx ON bank_alerts (amount) WHERE status = 'unmatched';
+-- WhatsApp / SMS delivery queue (one row per recipient per channel). Provider keys are env vars, never stored here.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS notify_whatsapp boolean NOT NULL DEFAULT true;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS notify_sms boolean NOT NULL DEFAULT true;
+CREATE TABLE IF NOT EXISTS outbound_messages (
+  id              bigserial PRIMARY KEY,
+  notification_id int REFERENCES notifications(id),
+  user_id         int REFERENCES users(id),
+  channel         text NOT NULL CHECK (channel IN ('sms','whatsapp')),
+  to_phone        text NOT NULL,
+  kind            text NOT NULL DEFAULT 'info',
+  first_name      text,
+  title           text NOT NULL,
+  body            text NOT NULL,
+  link            text,
+  status          text NOT NULL DEFAULT 'queued' CHECK (status IN ('queued','sending','sent','failed','skipped')),
+  attempts        int NOT NULL DEFAULT 0,
+  provider_ref    text,
+  error           text,
+  fallback_of     bigint REFERENCES outbound_messages(id),
+  next_attempt_at timestamptz NOT NULL DEFAULT now(),
+  created_at      timestamptz NOT NULL DEFAULT now(),
+  updated_at      timestamptz NOT NULL DEFAULT now(),
+  sent_at         timestamptz
+);
+CREATE INDEX IF NOT EXISTS outbound_queue_idx ON outbound_messages (next_attempt_at) WHERE status = 'queued';
+CREATE INDEX IF NOT EXISTS outbound_recent_idx ON outbound_messages (created_at DESC);
+
 -- Shared rate-limit counters (used on serverless hosts, where each request may hit a different instance).
 CREATE TABLE IF NOT EXISTS rate_limits (
   key      text PRIMARY KEY,

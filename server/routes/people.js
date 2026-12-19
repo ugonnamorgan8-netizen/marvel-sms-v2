@@ -4,7 +4,7 @@ const db = require('../db');
 const audit = require('../audit');
 const { requirePerm, can, MANAGEABLE, ROLE_LABEL } = require('../auth');
 const { notify, studentSummaries, progressOf, eligibility } = require('../services');
-const { h, str, num, date, id, oneOf, bad, forbidden, notFound, tempPassword, ipOf } = require('../util');
+const { h, str, num, date, id, oneOf, bad, forbidden, notFound, tempPassword, ipOf, phone: phoneOk } = require('../util');
 
 // ───────────────────────── Students ─────────────────────────
 const TRAINING = ['enrolled', 'in_training', 'completed', 'certified', 'withdrawn'];
@@ -74,13 +74,13 @@ function studentFields(b) {
   return {
     full_name: str(b.full_name, 'Full name', { required: true, max: 120, min: 3 }),
     certificate_name: str(b.certificate_name, 'Name on certificate', { max: 120 }),
-    phone: str(b.phone, 'Phone', { max: 30 }),
+    phone: phoneOk(b.phone, 'Phone'),
     email: str(b.email, 'Email', { max: 120 }),
     gender: oneOf(b.gender, 'Gender', ['male', 'female']),
     dob: date(b.dob, 'Date of birth'),
     address: str(b.address, 'Address', { max: 300 }),
     next_of_kin: str(b.next_of_kin, 'Next of kin', { max: 120 }),
-    next_of_kin_phone: str(b.next_of_kin_phone, 'Next of kin phone', { max: 30 }),
+    next_of_kin_phone: phoneOk(b.next_of_kin_phone, 'Next of kin phone'),
     license_class: str(b.license_class, 'Licence class', { max: 20 }),
     dssp_ref: str(b.dssp_ref, 'DSSP / FRSC reference', { max: 60 }),
     instructor_id: num(b.instructor_id, 'Instructor', { int: true, min: 1 }),
@@ -220,7 +220,7 @@ router.post('/staff', requirePerm('staff.manage'), h(async (req, res) => {
   const full_name = str(req.body.full_name, 'Full name', { required: true, min: 3, max: 120 });
   const username = str(req.body.username, 'Username', { required: true, min: 3, max: 40 }).toLowerCase();
   if (!/^[a-z0-9._-]+$/.test(username)) throw bad('Username may only contain letters, numbers, dot, dash and underscore');
-  const phone = str(req.body.phone, 'Phone', { max: 30 });
+  const phone = phoneOk(req.body.phone, 'Phone');
   const email = str(req.body.email, 'Email', { max: 120 });
   const exists = await db.one('SELECT 1 FROM users WHERE lower(username) = $1', [username]);
   if (exists) throw bad('That username is taken');
@@ -244,7 +244,7 @@ router.put('/staff/:id', requirePerm('staff.manage'), h(async (req, res) => {
   assertCanManage(req.user, role);
   if (uid === req.user.id && role !== target.role) throw bad('You cannot change your own role');
   const full_name = str(req.body.full_name, 'Full name', { required: true, min: 3, max: 120 });
-  const phone = str(req.body.phone, 'Phone', { max: 30 });
+  const phone = phoneOk(req.body.phone, 'Phone');
   const email = str(req.body.email, 'Email', { max: 120 });
   await db.query(`UPDATE users SET full_name=$2, phone=$3, email=$4, role=$5,
                     token_version = token_version + CASE WHEN role <> $5 THEN 1 ELSE 0 END WHERE id=$1`,

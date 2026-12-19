@@ -16,6 +16,7 @@ export async function profile(ctx) {
     <form class="card form" data-form="profile"><h3>Contact details</h3>
       <div class="two">${field('Phone', 'phone', { type: 'tel', value: me.phone })}${field('Email', 'email', { type: 'email', value: me.email })}</div>
       <button class="btn" type="submit">Save</button></form>
+    ${notifyCard(me)}
     <div class="card stack"><h3>Appearance</h3><div class="seg">${[['system', 'System'], ['light', 'Light'], ['dark', 'Dark']].map(([k, l]) => html`<button data-act="theme" data-t="${k}" class="${theme === k ? 'on' : ''}">${l}</button>`)}</div></div>
     <div class="card stack"><h3>App</h3>
       ${standalone ? html`<p class="small muted">${icon('check2', 'sm')} Installed as an app on this device.</p>`
@@ -29,7 +30,8 @@ export async function profile(ctx) {
       <div class="row wrap"><button class="btn" data-act="logout">${icon('logout')} Sign out</button><button class="btn danger" data-act="logoutall">Sign out of all devices</button></div></div>
   </div>`);
   forms(ctx.el, {
-    profile: async (d) => { await put('/auth/profile', d); Object.assign(S.me, d); toast('Saved', 'ok'); },
+    profile: async (d) => { await put('/auth/profile', d); Object.assign(S.me, d); toast('Saved', 'ok'); ctx.reload(); },
+    notify: async (d) => { const r = await put('/me/notify-prefs', { notify_whatsapp: !!d.notify_whatsapp, notify_sms: !!d.notify_sms }); Object.assign(S.me, r); toast('Saved', 'ok'); },
     pw: async (d, f) => {
       if (d.next !== d.confirm) throw new Error('New passwords do not match');
       await post('/auth/change-password', { current: d.current, next: d.next });
@@ -43,6 +45,21 @@ export async function profile(ctx) {
     logout: () => logout(),
     logoutall: async () => { if (await confirmBox('Sign out everywhere?', 'You will be signed out on every phone and computer, including this one.')) { await post('/auth/logout-all'); logout(); } },
   });
+}
+
+/** WhatsApp / SMS preferences. Shown to everyone; explains when the school hasn't switched messaging on. */
+function notifyCard(me) {
+  const m = S.messaging || {};
+  const digits = String(me.phone || '').replace(/\D/g, '');
+  const hasPhone = digits.length >= 10;
+  return html`<form class="card form" data-form="notify"><h3>${icon('bell')} WhatsApp and SMS alerts</h3>
+    <p class="small muted">Important updates (payments, lessons, exams, certificates) are also sent to your phone, so you see them even when the app is closed.</p>
+    ${!hasPhone ? html`<div class="callout warn small">${icon('phone')}<div>Add your phone number above to receive them.</div></div>` : ''}
+    ${m.enabled ? '' : html`<p class="tiny muted">The school hasn't switched phone alerts on yet. Your choice below is saved for when it does.</p>`}
+    ${field('Send me WhatsApp messages', 'notify_whatsapp', { type: 'checkbox', value: me.notify_whatsapp !== false })}
+    ${field('Send me SMS text messages', 'notify_sms', { type: 'checkbox', value: me.notify_sms !== false })}
+    <p class="tiny muted">Security alerts for your account still appear in the app. Standard WhatsApp data use applies; SMS is free to you.</p>
+    <button class="btn" type="submit">Save</button></form>`;
 }
 
 /** Choose a profile picture: upload a photo (pan + zoom to crop) or pick a preset avatar. */

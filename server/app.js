@@ -63,6 +63,7 @@ api.use((req, res, next) => {
 });
 api.use((_req, _res, next) => { require('./pdfkit').ready.then(() => next(), next); }); // PDF library ready (instant after first load)
 api.use(loadUser);
+api.use(require('./messaging').afterResponse); // send queued WhatsApp/SMS after each response
 api.get('/health', async (_req, res) => {
   try {
     await db.one('SELECT 1');
@@ -79,6 +80,7 @@ api.get('/cron/daily', async (req, res, next) => {
     const a = Buffer.from(given), b = Buffer.from(`Bearer ${secret}`);
     if (!secret || a.length !== b.length || !require('crypto').timingSafeEqual(a, b)) return next(new HttpError(401, 'Unauthorized'));
     await jobs.maybeRunDaily();
+    await require('./messaging').kick({ force: true });
     res.json({ ok: true });
   } catch (e) { next(e); }
 });
@@ -109,6 +111,7 @@ api.use(require('./routes/academy').router);
 api.use(require('./routes/insights').router);
 api.use(require('./routes/public').router);
 api.use(require('./routes/bankfeed').router);
+api.use(require('./routes/messaging').router);
 api.use((req, _res, next) => next(new HttpError(404, 'Not found')));
 
 app.use('/api', api);

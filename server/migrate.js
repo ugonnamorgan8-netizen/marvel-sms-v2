@@ -31,6 +31,7 @@ async function migrate({ quiet = false } = {}) {
   const ownerUrl = process.env.MIGRATE_DATABASE_URL;
   if (ownerUrl) {
     const owner = new Pool({ connectionString: ownerUrl, ssl: { rejectUnauthorized: true }, max: 1, connectionTimeoutMillis: 15_000 });
+    owner.on('error', (e) => console.error('[migrate] idle client error', e.message));
     try {
       await owner.query(sql);
       const app = roleOf(process.env.DATABASE_URL);

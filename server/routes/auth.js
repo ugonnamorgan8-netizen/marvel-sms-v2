@@ -5,7 +5,7 @@ const db = require('../db');
 const audit = require('../audit');
 const { issue, clear, permsFor, ROLE_LABEL } = require('../auth');
 const { getSettings, notify } = require('../services');
-const { h, str, bad, HttpError, ipOf } = require('../util');
+const { h, str, bad, HttpError, ipOf, phone: phoneOk } = require('../util');
 
 // Compared against when the username does not exist, so response time doesn't reveal valid usernames.
 const DUMMY_HASH = bcrypt.hashSync('timing-equaliser-' + Math.random(), 11);
@@ -83,10 +83,12 @@ router.get('/me', h(async (req, res) => {
   }
   res.json({
     user: { id: u.id, username: u.username, role: u.role, role_label: ROLE_LABEL[u.role], full_name: u.full_name,
-      phone: u.phone, email: u.email, avatar: u.avatar, must_change_password: u.must_change_password, student },
+      phone: u.phone, email: u.email, avatar: u.avatar, must_change_password: u.must_change_password, student,
+      notify_whatsapp: u.notify_whatsapp !== false, notify_sms: u.notify_sms !== false },
     perms: permsFor(u.role),
     bank: s.bank,
     auto_confirm: !!s.bank_feed?.enabled,
+    messaging: { enabled: !!s.messaging?.enabled, ...require('../messaging').providers() },
     ...pub,
   });
 }));
@@ -110,7 +112,7 @@ router.post('/change-password', h(async (req, res) => {
 
 router.put('/profile', h(async (req, res) => {
   if (!req.user) throw new HttpError(401, 'Please sign in');
-  const phone = str(req.body.phone, 'Phone', { max: 30 });
+  const phone = phoneOk(req.body.phone, 'Phone');
   const email = str(req.body.email, 'Email', { max: 120 });
   await db.query('UPDATE users SET phone = $2, email = $3 WHERE id = $1', [req.user.id, phone, email]);
   await audit.log(req, 'user.profile_updated', 'user', req.user.id, { phone, email });
