@@ -206,8 +206,40 @@ async function questions(ctx, tabs) {
     import: async () => {
       const ok = await modal({
         title: 'Bulk import questions', submit: 'Import', wide: true,
-        body: html`<div class="form"><p class="small muted">One question per line, fields separated by <b>|</b>:<br><code>Category | Question | Option A | Option B | Option C | Option D | Correct letter | Explanation</code><br>Options C, D and the explanation are optional. You can paste straight from a spreadsheet (tab-separated also works).</p>
+        body: html`<div class="form">
+          <label class="drop" style="display:flex;align-items:center;gap:.75rem;cursor:pointer;padding:1rem;border:2px dashed var(--line,#d9dee5);border-radius:12px">
+            <input type="file" accept="application/pdf,.pdf,.txt,.csv,.tsv,text/plain,text/csv" hidden id="qfile">
+            ${icon('upload')}<span><b>Upload a PDF or text file</b><br><span class="small muted">The questions are read from the file and shown below for you to check before importing. Questions need numbers (1., 2., …), lettered options (A., B., …) and an answer: a ✓, an "Answer: B" line or an answer key at the end.</span></span>
+          </label>
+          <p class="small" id="qfilemsg" aria-live="polite" hidden></p>
+          ${field('Topic for questions without one', 'category', { placeholder: 'General' })}
+          <p class="small muted">Or type/paste, one question per line, fields separated by <b>|</b>:<br><code>Category | Question | Option A | Option B | Option C | Option D | Correct letter | Explanation</code><br>Options C, D and the explanation are optional. Tab-separated (from a spreadsheet) also works.</p>
           ${field('Questions', 'text', { type: 'textarea', rows: 10, required: true, placeholder: 'Road signs | A red octagon sign means? | Stop | Yield | No entry | Slow down | A | Always come to a full stop.' })}</div>`,
+        onOpen: (ov) => {
+          const inp = ov.querySelector('#qfile'), msg = ov.querySelector('#qfilemsg'), ta = ov.querySelector('textarea[name="text"]');
+          const say = (t, tone) => { msg.hidden = false; msg.textContent = t; msg.style.color = tone === 'bad' ? 'var(--bad,#c62828)' : tone === 'ok' ? 'var(--ok,#0f9d58)' : ''; };
+          const cell = (s) => String(s ?? '').replace(/[|\t\r\n]+/g, ' ').trim();
+          inp.addEventListener('change', async () => {
+            const file = inp.files?.[0]; inp.value = '';
+            if (!file) return;
+            try {
+              if (/\.pdf$/i.test(file.name) || file.type === 'application/pdf') {
+                if (file.size > 3.5 * 1024 * 1024) throw new Error('PDF is larger than 3.5 MB');
+                say(`Reading ${file.name}…`);
+                const data = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => rej(new Error('Could not read the file')); r.readAsDataURL(file); });
+                const category = ov.querySelector('input[name="category"]')?.value || '';
+                const r = await post('/cbt/questions/parse-pdf', { data: data.replace(/^data:[^;]*;/, 'data:application/pdf;'), category }, { noQueue: true });
+                if (!r.items.length) throw new Error(`No questions with answers were found in ${file.name}.` + (r.skipped_count ? ` ${r.skipped_count} questions had no answer marked.` : ''));
+                ta.value = r.items.map((q) => [q.category, q.question, ...q.options, 'ABCDEF'[q.answer_index], q.explanation || ''].map(cell).join(' | ').replace(/ \| $/, '')).join('\n');
+                say(`Found ${r.items.length} questions in ${file.name}.` + (r.skipped_count ? ` ${r.skipped_count} skipped (no answer found: ${r.skipped.slice(0, 8).map((x) => '#' + x.n).join(', ')}${r.skipped_count > 8 ? '…' : ''}).` : '') + ' Check them below, then press Import.', 'ok');
+              } else {
+                if (file.size > 2 * 1024 * 1024) throw new Error('File is larger than 2 MB');
+                ta.value = (await file.text()).replace(/^\ufeff/, '');
+                say(`Loaded ${file.name}. Check the lines below, then press Import.`, 'ok');
+              }
+            } catch (e) { say(e.message || 'Could not read that file', 'bad'); }
+          });
+        },
         onSubmit: async (d, _f, close) => {
           const items = d.text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).map((line, n) => {
             const p = line.split(line.includes('|') ? '|' : '\t').map((x) => x.trim());
@@ -215,7 +247,7 @@ async function questions(ctx, tabs) {
             const ansIdx = p.findIndex((x, i) => i >= 4 && /^[A-Fa-f]$/.test(x));
             if (ansIdx < 0) throw new Error(`Line ${n + 1}: correct answer letter (A–F) not found`);
             const options = p.slice(2, ansIdx).filter(Boolean);
-            return { category: p[0], question: p[1], options, answer_index: 'ABCDEF'.indexOf(p[ansIdx].toUpperCase()), explanation: p.slice(ansIdx + 1).join(' ') || null };
+            return { category: p[0] || d.category || 'General', question: p[1], options, answer_index: 'ABCDEF'.indexOf(p[ansIdx].toUpperCase()), explanation: p.slice(ansIdx + 1).join(' ') || null };
           });
           const r = await post('/cbt/questions/import', { items });
           toast(`${r.imported} questions imported`, 'ok'); close(true);

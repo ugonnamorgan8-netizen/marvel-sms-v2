@@ -7,6 +7,7 @@ const { notify, getSettings, studentSummaries, eligibility } = require('../servi
 const { h, str, num, oneOf, id, bad, forbidden, notFound } = require('../util');
 const { assertStudentAccess } = require('./people');
 const certs = require('../certs');
+const qparse = require('../qparse');
 
 // ═════════════════════════ CBT ═════════════════════════
 function questionFields(b) {
@@ -37,6 +38,21 @@ router.post('/cbt/questions', requirePerm('cbt.manage'), h(async (req, res) => {
   await audit.log(req, 'cbt.question_created', 'cbt_question', r.id, { category: f.category });
   res.status(201).json(r);
 }));
+// Read questions out of an uploaded PDF (question paper, handbook, exported bank). Nothing is saved:
+// the questions come back for review and go in through /cbt/questions/import.
+router.post('/cbt/questions/parse-pdf', requirePerm('cbt.manage'), h(async (req, res) => {
+  const m = /^data:application\/pdf;base64,([A-Za-z0-9+/=\s]+)$/.exec(String(req.body.data || ''));
+  if (!m) throw bad('Please choose a PDF file');
+  const buf = Buffer.from(m[1], 'base64');
+  if (buf.length > 3.5 * 1024 * 1024) throw bad('PDF is larger than 3.5 MB');
+  if (buf.subarray(0, 5).toString() !== '%PDF-') throw bad('That file is not a valid PDF');
+  let pages;
+  try { pages = await qparse.pdfPages(buf); } catch { throw bad('Could not read that PDF. If it is a scanned image, the text cannot be extracted.'); }
+  if (!pages.join('').trim()) throw bad('No text found in that PDF. Scanned (photo) PDFs cannot be read; use a typed PDF.');
+  const category = str(req.body.category, 'Category', { max: 60 }) || 'General';
+  const { items, skipped } = qparse.parsePages(pages, { category });
+  res.json({ items: items.slice(0, 500), skipped: skipped.slice(0, 50), skipped_count: skipped.length, pages: pages.length });
+}));
 router.post('/cbt/questions/import', requirePerm('cbt.manage'), h(async (req, res) => {
   const items = Array.isArray(req.body.items) ? req.body.items : [];
   if (!items.length || items.length > 500) throw bad('Provide between 1 and 500 questions');
@@ -44,10 +60,12 @@ router.post('/cbt/questions/import', requirePerm('cbt.manage'), h(async (req, re
     try { return questionFields(it); } catch (e) { throw bad(`Row ${i + 1}: ${e.message}`); }
   });
   await db.tx(async (c) => {
-    for (const f of parsed) {
-      await c.query(`INSERT INTO cbt_questions (category, question, options, answer_index, explanation, created_by) VALUES ($1,$2,$3,$4,$5,$6)`,
-        [f.category, f.question, JSON.stringify(f.options), f.answer_index, f.explanation, req.user.id]);
-    }
+    // one statement for the whole batch (a round trip per row is slow over a long-distance link)
+    await c.query(`INSERT INTO cbt_questions (category, question, options, answer_index, explanation, created_by)
+      SELECT x.category, x.question, x.options, x.answer_index, x.explanation, $2
+        FROM jsonb_to_recordset($1::jsonb) AS x(category text, question text, options jsonb, answer_index int, explanation text, ord int)
+       ORDER BY x.ord`,
+      [JSON.stringify(parsed.map((f, ord) => ({ ...f, ord }))), req.user.id]);
     await audit.log(req, 'cbt.questions_imported', 'cbt_question', null, { count: parsed.length }, c);
   });
   res.json({ imported: parsed.length });
