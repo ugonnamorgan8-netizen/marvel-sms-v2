@@ -118,7 +118,8 @@ const pub = path.join(__dirname, '..', 'public');
 app.use(express.static(pub, {
   index: false,
   setHeaders(res, file) {
-    if (file.endsWith('sw.js') || file.endsWith('.html') || file.endsWith('.webmanifest')) res.setHeader('Cache-Control', 'no-cache');
+    // App code isn't fingerprinted, so browsers must revalidate it (cheap 304s) or deploys reach users late.
+    if (/(sw\.js|\.html|\.webmanifest|\.js|\.css)$/.test(file)) res.setHeader('Cache-Control', 'no-cache');
     else res.setHeader('Cache-Control', 'public, max-age=3600');
   },
 }));

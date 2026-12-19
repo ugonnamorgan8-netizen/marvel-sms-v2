@@ -330,7 +330,22 @@ window.addEventListener('offline', netStatus);
 // ───── PWA ─────
 window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); S.installEvt = e; window.dispatchEvent(new CustomEvent('app:installable')); });
 if ('serviceWorker' in navigator) {
-  window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
+  // A new deploy installs a new service worker. When it takes over, switch this tab to the new code: at once if the
+  // tab is in the background, otherwise on the next page change so nobody loses what they are typing.
+  let updateReady = false;
+  let controlled = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!controlled) { controlled = true; return; } // first install took control: not an update
+    if (updateReady) return;
+    updateReady = true;
+    if (document.visibilityState === 'hidden') return location.reload();
+    toast('A new version of the app is ready. It will load when you change page.', 'ok');
+  });
+  window.addEventListener('hashchange', () => { if (updateReady) location.reload(); }, true);
+  document.addEventListener('visibilitychange', () => { if (updateReady && document.visibilityState === 'hidden') location.reload(); });
+  window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' })
+    .then((reg) => { setInterval(() => reg.update().catch(() => {}), 30 * 60_000); })
+    .catch(() => {}));
 }
 
 boot();

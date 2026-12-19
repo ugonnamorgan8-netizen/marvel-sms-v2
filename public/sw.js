@@ -1,5 +1,5 @@
 // Marvel SMS service worker — offline app shell + last-seen data for read-only offline use.
-const VERSION = 'v3.2.1';
+const VERSION = 'v3.2.2';
 const SHELL = `marvel-shell-${VERSION}`;
 const API = 'marvel-api';
 const ASSETS = [
@@ -9,10 +9,12 @@ const ASSETS = [
   '/js/views/oversight.js', '/js/views/settings.js', '/js/views/system.js', '/js/views/profile.js',
   '/js/views/designer.js', '/js/views/enquiries.js',
   '/icons/logo-128.jpg', '/icons/icon-192.png', '/icons/favicon.png',
+  '/certificates/merit.jpg', '/certificates/sample-qr.png',
 ];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(SHELL).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting()));
+  // cache: 'reload' skips the browser's HTTP cache, so a new version never re-caches the previous version's files.
+  e.waitUntil(caches.open(SHELL).then((c) => c.addAll(ASSETS.map((u) => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (e) => {

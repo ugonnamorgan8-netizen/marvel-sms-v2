@@ -90,7 +90,7 @@ export async function designer(ctx) {
         return `<div class="cert-el${sel}" data-i="${i}" tabindex="-1" style="left:${left(e.w)}%;top:${e.y}%;width:${e.w}%;font-family:${cssFont(e.font)};font-weight:${cssWeight(e.font)};font-style:${cssStyle(e.font)};font-size:${e.size * k}px;color:${e.color};text-align:${e.align};letter-spacing:${(e.spacing || 0) * k}px">${esc(t)}</div>`;
       }
       if (e.type === 'line') return `<div class="cert-el line${sel}" data-i="${i}" style="left:${e.x - e.w / 2}%;top:${e.y}%;width:${e.w}%;border-top:${Math.max(1, (e.thick || 0.8) * k)}px solid ${e.color};height:8px;margin-top:-1px"></div>`;
-      if (e.type === 'qr') { const w = e.size; return `<div class="cert-el box${sel}" data-i="${i}" style="left:${e.x - w / 2}%;top:${e.y}%;width:${w}%;aspect-ratio:1/${o === 'landscape' ? 1 : 1}">QR</div>`; }
+      if (e.type === 'qr') { const w = e.size; return `<div class="cert-el qr${sel}" data-i="${i}" style="left:${e.x - w / 2}%;top:${e.y}%;width:${w}%;aspect-ratio:1/1"><img src="/certificates/sample-qr.png" alt="QR code"></div>`; }
       if (e.type === 'signature') return `<div class="cert-el box${sel}" data-i="${i}" style="left:${e.x - e.w / 2}%;top:${e.y}%;width:${e.w}%;aspect-ratio:2.2/1">${st.sig ? `<img src="/api/uploads/${st.sig}" alt="">` : 'Signature'}</div>`;
       if (e.type === 'box') return `<div class="cert-el cover${sel}" data-i="${i}" style="left:${e.x - e.w / 2}%;top:${e.y}%;width:${e.w}%;height:${e.h}%;background:${e.color}"></div>`;
       if (e.type === 'logo') return `<div class="cert-el${sel}" data-i="${i}" style="left:${e.x - e.w / 2}%;top:${e.y}%;width:${e.w}%"><img src="/icons/logo-128.jpg" alt=""></div>`;
