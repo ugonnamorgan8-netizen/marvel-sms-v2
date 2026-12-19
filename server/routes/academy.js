@@ -304,9 +304,9 @@ router.get('/certificates/names.pdf', requirePerm('certificates.manage'), h(asyn
 
 router.get('/certificates/:id/pdf', h(async (req, res) => {
   const c = await db.one(
-    `SELECT c.*, sp.student_code, COALESCE(c.course_name, co.name) AS course_name, a.full_name AS approved_by_name
+    `SELECT c.*, sp.student_code, COALESCE(c.course_name, co.name) AS course_name, a.full_name AS approved_by_name, ins.full_name AS instructor_name
        FROM certificates c JOIN student_profiles sp ON sp.user_id=c.student_id LEFT JOIN courses co ON co.id=sp.course_id
-       LEFT JOIN users a ON a.id=c.approved_by WHERE c.id=$1`, [id(req.params.id)]);
+       LEFT JOIN users a ON a.id=c.approved_by LEFT JOIN users ins ON ins.id=sp.instructor_id WHERE c.id=$1`, [id(req.params.id)]);
   if (!c) throw notFound('Certificate');
   if (c.student_id !== req.user.id && !can(req.user, 'certificates.manage')) throw forbidden();
   if (c.status === 'pending' && c.student_id === req.user.id) throw bad('Certificate has not been approved yet');
@@ -372,7 +372,7 @@ router.post('/certificates/templates/preview', requirePerm('certificates.design'
   await certs.render(res, { template: tpl, school: s.school, filename: 'certificate-preview', watermark: 'SAMPLE',
     data: { name: 'Adaeze Chukwuemeka Okafor', course: 'Standard Driving Course', certificate_no: 'MDS/CERT/2026/0001', student_code: 'MDS26-0001',
       date: new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }), completed: '', signatory: req.user.full_name,
-      verify_url: `${certs.publicBase(req)}/verify/SAMPLE` } });
+      verify_url: `${certs.publicBase(req)}/verify/SAMPLE`, ...certs.dateParts(new Date()), instructor: 'Emeka Obi' } });
 }));
 
 router.get('/certificates/mine', h(async (req, res) => {

@@ -11,6 +11,8 @@ const { getSettings, notify, studentSummaries, eligibility } = require('./servic
 
 const FONT_DIR = path.join(__dirname, '..', 'public', 'fonts');
 const LOGO = path.join(__dirname, '..', 'public', 'icons', 'logo-400.jpg');
+// The school's own "Certificate of Merit" artwork, shipped with the app (frame: 'merit').
+const MERIT_BG = path.join(__dirname, '..', 'public', 'certificates', 'merit.jpg');
 
 /** Fonts available to designs. Files live in /public/fonts so the browser editor previews the same faces. */
 const FONTS = {
@@ -28,27 +30,28 @@ const FONTS = {
   'playfair-bold': { file: 'PlayfairDisplaySC-Bold.ttf', label: 'Playfair SC bold' },
 };
 const PAGE = { landscape: [841.89, 595.28], portrait: [595.28, 841.89] };
-const PLACEHOLDERS = ['name', 'course', 'date', 'completed', 'certificate_no', 'student_code', 'school', 'signatory'];
+const PLACEHOLDERS = ['name', 'course', 'date', 'day', 'month', 'year', 'completed', 'certificate_no', 'student_code', 'school', 'signatory', 'instructor'];
 
-/** The built-in design (used until the CEO/developer uploads their own). Coordinates are % of the page. */
+/**
+ * The built-in design: Marvel Driving School's Certificate of Merit artwork, with each student's details printed
+ * into its blanks. Coordinates are % of the page (x = centre unless align is left/right, y = top edge).
+ * "box" elements paint over parts of the artwork that must be dynamic (its sample QR code and the printed year).
+ */
 const DEFAULT_LAYOUT = {
   orientation: 'landscape',
-  frame: 'classic', // vector border; set to 'none' when a background image carries the design
+  frame: 'merit', // 'merit' = bundled artwork; 'classic' = plain vector border; 'none' = uploaded background only
   elements: [
-    { type: 'logo', x: 50, y: 8.5, w: 9.5 },
-    { type: 'text', text: '{school}', x: 50, y: 23.5, w: 80, size: 13, font: 'helvetica-bold', color: '#111827', align: 'center', spacing: 2, upper: true },
-    { type: 'text', text: 'Certificate of Completion', x: 50, y: 28.5, w: 90, size: 38, font: 'cinzel', color: '#D6246E', align: 'center' },
-    { type: 'text', text: 'This is to certify that', x: 50, y: 39, w: 80, size: 12, font: 'helvetica', color: '#6B7280', align: 'center' },
-    { type: 'text', text: '{name}', x: 50, y: 42.5, w: 90, size: 44, font: 'greatvibes', color: '#111827', align: 'center', key: 'name' },
-    { type: 'line', x: 50, y: 53, w: 50, color: '#9CA3AF' },
-    { type: 'text', text: 'has successfully completed the {course} programme, including practical driving lessons and the theory (CBT) examination.', x: 50, y: 55, w: 62, size: 12, font: 'helvetica', color: '#111827', align: 'center' },
-    { type: 'text', text: 'Certificate No: {certificate_no}\nDate issued: {date}\nStudent ID: {student_code}', x: 8.5, y: 77, w: 40, size: 10, font: 'helvetica', color: '#6B7280', align: 'left' },
-    { type: 'signature', x: 77, y: 72, w: 20 },
-    { type: 'line', x: 77, y: 82.5, w: 26, color: '#111827' },
-    { type: 'text', text: '{signatory}', x: 77, y: 83.5, w: 30, size: 10, font: 'helvetica-bold', color: '#111827', align: 'center' },
-    { type: 'text', text: 'Authorised signature', x: 77, y: 86, w: 30, size: 9, font: 'helvetica', color: '#6B7280', align: 'center' },
-    { type: 'qr', x: 50, y: 74, size: 10 },
-    { type: 'text', text: 'Scan to verify', x: 50, y: 91.3, w: 20, size: 7, font: 'helvetica', color: '#6B7280', align: 'center' },
+    { type: 'text', text: '{name}', x: 50, y: 45.2, w: 62, size: 38, font: 'greatvibes', color: '#1F2A6B', align: 'center', key: 'name' },
+    { type: 'line', x: 50, y: 54.4, w: 46, color: '#C9A227', thick: 0.9 },
+    { type: 'text', text: '{day}', x: 35.4, y: 70.4, w: 9, size: 14, font: 'times-bolditalic', color: '#C62828', align: 'center' },
+    { type: 'text', text: '{month}', x: 56.1, y: 70.4, w: 22, size: 14, font: 'times-bolditalic', color: '#C62828', align: 'center' },
+    { type: 'box', x: 69.9, y: 69.9, w: 5.6, h: 4.9, color: '#FFFFFF' },
+    { type: 'text', text: '{year}', x: 67.7, y: 71.0, w: 7, size: 17, font: 'helvetica', color: '#231F20', align: 'left' },
+    { type: 'text', text: '{instructor}', x: 35.0, y: 85.0, w: 22, size: 20, font: 'allura', color: '#1F2A6B', align: 'center' },
+    { type: 'signature', x: 66.2, y: 78.0, w: 17 },
+    { type: 'text', text: 'Certificate No.\n{certificate_no}', x: 50.6, y: 89.9, w: 13, size: 6.5, font: 'helvetica-bold', color: '#4B5563', align: 'center' },
+    { type: 'box', x: 11.7, y: 79.4, w: 10.8, h: 15.3, color: '#FFFFFF' },
+    { type: 'qr', x: 11.7, y: 80.6, size: 9.4 },
   ],
 };
 
@@ -59,7 +62,7 @@ const clampN = (v, lo, hi, d) => { const n = Number(v); return Number.isFinite(n
 function cleanLayout(l) {
   if (!l || typeof l !== 'object') throw Object.assign(new Error('Invalid layout'), { status: 400 });
   const orientation = l.orientation === 'portrait' ? 'portrait' : 'landscape';
-  const frame = l.frame === 'none' ? 'none' : 'classic';
+  const frame = ['none', 'merit'].includes(l.frame) ? l.frame : 'classic';
   const els = Array.isArray(l.elements) ? l.elements.slice(0, 40) : [];
   const elements = els.map((e) => {
     const base = { x: clampN(e.x, -10, 110, 50), y: clampN(e.y, -10, 110, 50) };
@@ -73,6 +76,7 @@ function cleanLayout(l) {
       case 'qr': return { type: 'qr', ...base, size: clampN(e.size, 4, 30, 10), color: hex(e.color, '#111827') };
       case 'signature': return { type: 'signature', ...base, w: clampN(e.w, 4, 60, 20) };
       case 'logo': return { type: 'logo', ...base, w: clampN(e.w, 3, 60, 10) };
+      case 'box': return { type: 'box', ...base, w: clampN(e.w, 0.5, 120, 10), h: clampN(e.h, 0.5, 120, 5), color: hex(e.color, '#FFFFFF') };
       default: return null;
     }
   }).filter(Boolean);
@@ -117,6 +121,7 @@ async function render(res, { template, data, school, filename, watermark }) {
 
   doc.rect(0, 0, W, H).fill('#FFFFFF');
   if (bg) doc.image(bg, 0, 0, { width: W, height: H });
+  else if (layout.frame === 'merit' && fs.existsSync(MERIT_BG)) doc.image(MERIT_BG, 0, 0, { width: W, height: H });
   else if (layout.frame === 'classic') {
     doc.rect(18, 18, W - 36, H - 36).lineWidth(3).strokeColor('#D6246E').stroke();
     doc.rect(28, 28, W - 56, H - 56).lineWidth(0.8).strokeColor('#111827').stroke();
@@ -133,6 +138,9 @@ async function render(res, { template, data, school, filename, watermark }) {
       // Long names shrink to fit on one line instead of wrapping.
       if (e.key === 'name') { let s = e.size; while (s > 10 && doc.fontSize(s).widthOfString(t, { characterSpacing: e.spacing }) > w) s -= 1; }
       doc.text(t, left, y, { width: w, align: e.align, characterSpacing: e.spacing, lineGap: 2 });
+    } else if (e.type === 'box') {
+      const w = (e.w / 100) * W, h = (e.h / 100) * H;
+      doc.rect(x - w / 2, y, w, h).fill(e.color);
     } else if (e.type === 'line') {
       const w = (e.w / 100) * W;
       doc.moveTo(x - w / 2, y).lineTo(x + w / 2, y).lineWidth(e.thick || 0.8).strokeColor(e.color).stroke();
@@ -154,6 +162,15 @@ async function render(res, { template, data, school, filename, watermark }) {
   doc.end();
 }
 
+/** "19th", "December", "2026" in Lagos time, for the "This ___ day of ___ 2026" line. */
+function dateParts(d) {
+  const t = d ? new Date(String(d).length === 10 ? d + 'T12:00:00' : d) : new Date();
+  const part = (o) => new Intl.DateTimeFormat('en-GB', { ...o, timeZone: 'Africa/Lagos' }).format(t);
+  const n = Number(part({ day: 'numeric' }));
+  const sfx = n % 100 >= 11 && n % 100 <= 13 ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] || 'th');
+  return { day: n + sfx, month: part({ month: 'long' }), year: part({ year: 'numeric' }) };
+}
+
 /** Data printed on a certificate row (joined with student info). */
 function certData(c, req, signatory) {
   const fmt = (d) => (d ? new Date(String(d).length === 10 ? d + 'T12:00:00' : d).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Africa/Lagos' }) : '');
@@ -161,6 +178,7 @@ function certData(c, req, signatory) {
     name: c.name_on_certificate, course: c.course_name || 'driver training', certificate_no: c.certificate_no, student_code: c.student_code,
     date: fmt(c.approved_at || c.created_at), completed: fmt(c.completed_on || c.created_at), signatory: c.approved_by_name || signatory || 'Director',
     verify_url: c.verify_code ? `${publicBase(req)}/verify/${c.verify_code}` : null,
+    ...dateParts(c.approved_at || c.created_at), instructor: c.instructor_name || '',
   };
 }
 
@@ -204,4 +222,4 @@ async function autoIssue(studentId) {
   }
 }
 
-module.exports = { FONTS, PLACEHOLDERS, DEFAULT_LAYOUT, cleanLayout, render, certData, activeTemplate, autoIssue, newVerifyCode, publicBase };
+module.exports = { FONTS, PLACEHOLDERS, DEFAULT_LAYOUT, cleanLayout, render, certData, dateParts, activeTemplate, autoIssue, newVerifyCode, publicBase };

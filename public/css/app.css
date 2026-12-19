@@ -629,3 +629,5 @@ body.is-offline .sidebar { top: 28px; }
 .codebox pre { margin: 0; background: #0f1222; color: #e6e8f2; border-radius: 12px; padding: 14px; font: 12px/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; overflow: auto; max-height: 360px; white-space: pre; }
 .codebox .btn { position: absolute; top: 8px; right: 8px; }
 .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+
+.cert-el.cover { outline: 1px dashed rgba(107,114,128,.55); }

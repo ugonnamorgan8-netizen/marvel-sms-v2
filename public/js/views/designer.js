@@ -4,8 +4,8 @@
 import { html, raw, icon, get, post, field, acts, toast, empty, uploadFile, dateShort, confirmBox, esc } from '../core.js';
 import { S, can } from '../state.js';
 
-const PH_LABEL = { name: 'Student name', course: 'Course', date: 'Issue date', completed: 'Completion date', certificate_no: 'Certificate No.', student_code: 'Student ID', school: 'School name', signatory: 'Signatory' };
-const SAMPLE = { name: 'Adaeze Chukwuemeka Okafor', course: 'Standard Driving Course', date: '19 December 2026', completed: '18 December 2026', certificate_no: 'MDS/CERT/2026/0001', student_code: 'MDS26-0001', signatory: 'Director' };
+const PH_LABEL = { name: 'Student name', course: 'Course', date: 'Issue date', completed: 'Completion date', certificate_no: 'Certificate No.', student_code: 'Student ID', school: 'School name', signatory: 'Signatory', day: 'Day (19th)', month: 'Month', year: 'Year', instructor: "Student's instructor" };
+const SAMPLE = { name: 'Adaeze Chukwuemeka Okafor', course: 'Standard Driving Course', date: '19 December 2026', completed: '18 December 2026', certificate_no: 'MDS/CERT/2026/0001', student_code: 'MDS26-0001', signatory: 'Director', day: '19th', month: 'December', year: '2026', instructor: 'Emeka Obi' };
 
 let fontsLoaded = false;
 function loadFonts(fonts) {
@@ -49,14 +49,14 @@ export async function designer(ctx) {
           <div class="row wrap">
             <label class="btn sm">${icon('image')} Background<input type="file" accept="image/png,image/jpeg" hidden data-file="bg"></label>
             <label class="btn sm">${icon('pen')} Signature<input type="file" accept="image/png,image/jpeg" hidden data-file="sig"></label>
-            <button class="btn sm ghost" data-act="clearbg">Remove background</button>
+            <button class="btn sm ghost" data-act="clearbg">Use school artwork</button>
           </div>
           <p class="tiny muted">Background: a JPG/PNG of the full certificate (A4 ${st.layout.orientation}, about 2480×1754 px). Signature: a PNG with a transparent background works best.</p>
           <div class="seg" id="orient">${['landscape', 'portrait'].map((o) => html`<button data-act="orient" data-o="${o}" class="${st.layout.orientation === o ? 'on' : ''}">${o === 'landscape' ? 'Landscape' : 'Portrait'}</button>`)}</div>
         </div>
         <div class="card stack">
           <div class="row between"><h3>Elements</h3>
-            <div class="row"><button class="btn xs" data-act="add" data-t="text">${icon('type', 'sm')} Text</button><button class="btn xs" data-act="add" data-t="line">Line</button><button class="btn xs" data-act="add" data-t="qr">${icon('qr', 'sm')} QR</button></div></div>
+            <div class="row"><button class="btn xs" data-act="add" data-t="text">${icon('type', 'sm')} Text</button><button class="btn xs" data-act="add" data-t="line">Line</button><button class="btn xs" data-act="add" data-t="qr">${icon('qr', 'sm')} QR</button><button class="btn xs" data-act="add" data-t="box">Box</button></div></div>
           <div class="el-list" id="ellist"></div>
           <div id="props" class="stack"></div>
         </div>
@@ -72,13 +72,13 @@ export async function designer(ctx) {
   const elList = ctx.el.querySelector('#ellist');
   const props = ctx.el.querySelector('#props');
   const els = () => st.layout.elements;
-  const label = (e) => (e.type === 'text' ? (e.text || 'Text').replace(/\n/g, ' ').slice(0, 40) : { qr: 'QR verification code', signature: 'Signature image', logo: 'School logo', line: 'Line' }[e.type]);
+  const label = (e) => (e.type === 'text' ? (e.text || 'Text').replace(/\n/g, ' ').slice(0, 40) : { qr: 'QR verification code', signature: 'Signature image', logo: 'School logo', line: 'Line', box: 'Cover box' }[e.type]);
 
   function draw() {
     const o = st.layout.orientation;
     canvas.style.aspectRatio = o === 'landscape' ? '297 / 210' : '210 / 297';
-    canvas.style.backgroundImage = st.bg ? `url(/api/uploads/${st.bg})` : '';
-    canvas.classList.toggle('classic', !st.bg && st.layout.frame !== 'none');
+    canvas.style.backgroundImage = st.bg ? `url(/api/uploads/${st.bg})` : st.layout.frame === 'merit' ? 'url(/certificates/merit.jpg)' : '';
+    canvas.classList.toggle('classic', !st.bg && st.layout.frame === 'classic');
     const W = canvas.clientWidth || 800;
     const k = W / PAGE_W[o]; // px per PDF point
     canvas.innerHTML = els().map((e, i) => {
@@ -92,6 +92,7 @@ export async function designer(ctx) {
       if (e.type === 'line') return `<div class="cert-el line${sel}" data-i="${i}" style="left:${e.x - e.w / 2}%;top:${e.y}%;width:${e.w}%;border-top:${Math.max(1, (e.thick || 0.8) * k)}px solid ${e.color};height:8px;margin-top:-1px"></div>`;
       if (e.type === 'qr') { const w = e.size; return `<div class="cert-el box${sel}" data-i="${i}" style="left:${e.x - w / 2}%;top:${e.y}%;width:${w}%;aspect-ratio:1/${o === 'landscape' ? 1 : 1}">QR</div>`; }
       if (e.type === 'signature') return `<div class="cert-el box${sel}" data-i="${i}" style="left:${e.x - e.w / 2}%;top:${e.y}%;width:${e.w}%;aspect-ratio:2.2/1">${st.sig ? `<img src="/api/uploads/${st.sig}" alt="">` : 'Signature'}</div>`;
+      if (e.type === 'box') return `<div class="cert-el cover${sel}" data-i="${i}" style="left:${e.x - e.w / 2}%;top:${e.y}%;width:${e.w}%;height:${e.h}%;background:${e.color}"></div>`;
       if (e.type === 'logo') return `<div class="cert-el${sel}" data-i="${i}" style="left:${e.x - e.w / 2}%;top:${e.y}%;width:${e.w}%"><img src="/icons/logo-128.jpg" alt=""></div>`;
       return '';
     }).join('');
@@ -113,6 +114,7 @@ export async function designer(ctx) {
         <label class="check"><input type="checkbox" data-p="upper" ${e.upper ? 'checked' : ''}> UPPERCASE</label>` : '')}
       ${raw(e.type === 'line' ? `<div class="two">${num('w', 'Width %', 1, 1, 120)}<label class="field"><span>Colour</span><input class="input" type="color" data-p="color" value="${e.color}"></label></div>` : '')}
       ${raw(e.type === 'qr' ? num('size', 'Size (% of width)', 0.5, 4, 30) : '')}
+      ${raw(e.type === 'box' ? `<div class="two">${num('w', 'Width %', 0.2, 0.5, 120)}${num('h', 'Height %', 0.2, 0.5, 120)}</div><label class="field"><span>Colour</span><input class="input" type="color" data-p="color" value="${e.color}"></label><p class="tiny muted">Paints over part of the artwork, e.g. a sample QR code or a printed year.</p>` : '')}
       ${raw(e.type === 'signature' || e.type === 'logo' ? num('w', 'Width %', 0.5, 3, 60) : '')}
       <div class="two">${raw(num('x', e.type === 'text' && e.align !== 'center' ? `X (${e.align} edge) %` : 'X (centre) %'))}${raw(num('y', 'Y (top) %'))}</div>
       ${e.type !== 'qr' || els().filter((x) => x.type === 'qr').length > 1 ? html`<button class="btn sm danger" data-act="remove">${icon('trash', 'sm')} Remove element</button>` : html`<p class="tiny muted">The QR code lets anyone verify the certificate is genuine.</p>`}`);
@@ -191,13 +193,13 @@ export async function designer(ctx) {
     add: (t) => {
       const ty = t.dataset.t;
       els().push(ty === 'text' ? { type: 'text', text: 'New text', x: 50, y: 50, w: 40, size: 14, font: 'helvetica', color: '#111827', align: 'center', spacing: 0 }
-        : ty === 'line' ? { type: 'line', x: 50, y: 60, w: 30, color: '#9CA3AF', thick: 0.8 } : { type: 'qr', x: 90, y: 80, size: 9 });
+        : ty === 'line' ? { type: 'line', x: 50, y: 60, w: 30, color: '#9CA3AF', thick: 0.8 } : ty === 'box' ? { type: 'box', x: 50, y: 50, w: 10, h: 6, color: '#FFFFFF' } : { type: 'qr', x: 90, y: 80, size: 9 });
       st.sel = els().length - 1; st.dirty = true; draw();
     },
     remove: () => { els().splice(st.sel, 1); st.sel = Math.max(0, st.sel - 1); st.dirty = true; draw(); },
     orient: (t) => { st.layout.orientation = t.dataset.o; ctx.el.querySelectorAll('#orient button').forEach((b) => b.classList.toggle('on', b === t)); st.dirty = true; draw(); },
-    clearbg: () => { st.bg = null; st.layout.frame = 'classic'; st.dirty = true; draw(); },
-    reset: async () => { if (await confirmBox('Start over?', 'Replace the current layout with the built-in one? Your artwork stays.')) { st.layout = { ...structuredClone(d.defaults), orientation: st.layout.orientation, frame: st.bg ? 'none' : 'classic' }; st.sel = 0; st.dirty = true; draw(); } },
+    clearbg: () => { st.bg = null; st.layout.frame = 'merit'; st.dirty = true; draw(); },
+    reset: async () => { if (await confirmBox('Start over?', 'Replace the current layout with the built-in one? Your artwork stays.')) { st.layout = { ...structuredClone(d.defaults), orientation: d.defaults.orientation, frame: st.bg ? 'none' : d.defaults.frame }; st.sel = 0; st.dirty = true; draw(); } },
     preview: async (t) => {
       t.disabled = true;
       try {
