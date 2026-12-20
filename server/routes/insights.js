@@ -34,7 +34,7 @@ async function student(u) {
   const [d, s, exams, cert] = await Promise.all([
     studentDetail(u.id), getSettings(),
     db.many(`SELECT id, title, question_count, duration_min, pass_mark, is_final FROM cbt_exams WHERE active ORDER BY is_final DESC, id`),
-    db.one(`SELECT id, certificate_no, status, name_on_certificate FROM certificates WHERE student_id=$1`, [u.id]),
+    db.one(`SELECT id, certificate_no, status, name_on_certificate, completed_on, approved_at, course_name FROM certificates WHERE student_id=$1`, [u.id]),
   ]);
   const next = d.sessions.filter((t) => t.status === 'scheduled' && new Date(t.scheduled_at) > new Date()).sort((a, b) => new Date(a.scheduled_at) - new Date(b.scheduled_at))[0] || null;
   const toConfirm = d.sessions.filter((t) => t.status === 'completed' && !t.student_confirmed_at && !t.disputed);

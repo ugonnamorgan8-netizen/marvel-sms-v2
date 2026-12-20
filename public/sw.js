@@ -1,11 +1,11 @@
 // Marvel SMS service worker — offline app shell + last-seen data for read-only offline use.
-const VERSION = 'v3.2.5';
+const VERSION = 'v3.2.6';
 const SHELL = `marvel-shell-${VERSION}`;
 const API = 'marvel-api';
 const ASSETS = [
   '/', '/css/app.css', '/js/app.js', '/js/core.js', '/js/icons.js', '/js/state.js', '/manifest.webmanifest',
   '/js/views/auth.js', '/js/views/home.js', '/js/views/students.js', '/js/views/staff.js', '/js/views/sessions.js',
-  '/js/views/payments.js', '/js/views/cbt.js', '/js/views/certificates.js', '/js/views/inbox.js', '/js/views/reports.js',
+  '/js/views/payments.js', '/js/views/cbt.js', '/js/views/certificates.js', '/js/views/mycert.js', '/js/views/inbox.js', '/js/views/reports.js',
   '/js/views/oversight.js', '/js/views/settings.js', '/js/views/system.js', '/js/views/profile.js',
   '/js/views/designer.js', '/js/views/enquiries.js',
   '/icons/logo-128.jpg', '/icons/icon-192.png', '/icons/favicon.png',

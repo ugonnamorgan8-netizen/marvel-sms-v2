@@ -67,7 +67,7 @@ function student(ctx, d) {
         : html`<p class="muted small">No upcoming lesson. The office will schedule your next one.</p>`}</div>
     ${s.balance > 0 ? html`<a class="card row" href="#/pay" style="color:inherit"><div class="lead brand" style="width:44px;height:44px;border-radius:12px;display:grid;place-items:center;background:var(--brand-soft);color:var(--brand)">${icon('bank')}</div>
       <div class="grow"><b>Pay into the school account</b><div class="small muted">${S.bank?.account_number ? `${S.bank.bank_name} · ${S.bank.account_number}` : 'View account details'}</div></div>${icon('chevron')}</a>` : ''}
-    <div class="card"><div class="card-head"><h3>${icon('award')} Certificate</h3></div>
+    <div class="card"><div class="card-head"><h3>${icon('award')} Certificate</h3><a class="small" href="#/my-certificate">View</a></div>
       ${d.cert ? html`<div class="row between"><div><b>${d.cert.name_on_certificate}</b><div class="small muted">${d.cert.certificate_no}</div></div>${badge(d.cert.status)}</div>
         ${d.cert.status !== 'pending' ? html`<a class="btn primary block" style="margin-top:12px" href="/api/certificates/${d.cert.id}/pdf" target="_blank" rel="noopener">${icon('download')} Download your certificate</a>`
           : html`<p class="small muted" style="margin-top:10px">${icon('lock', 'sm')} Your certificate is ready and waiting for the school's approval. You'll be notified the moment you can view and download it.</p>`}`
