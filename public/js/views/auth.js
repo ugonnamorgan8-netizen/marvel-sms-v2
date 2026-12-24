@@ -71,7 +71,7 @@ export function loginView(app, { school, maintenance, onDone }) {
           <button type="button" class="btn block" data-apply>${icon('userplus')} New student? Apply to enrol</button>
           <a class="small" href="/verify">${icon('badgecheck', 'sm')} Verify a certificate</a>
         </div>
-        <p class="tiny muted in" style="text-align:center">Accounts are created by the school office. Forgot your password? Ask the front desk to reset it.</p>
+        <p class="tiny muted in" style="text-align:center">Accounts are created by the school office. <button type="button" class="linkbtn" data-forgot>Forgot your password?</button></p>
       </div>
     </main>
   </div>`);
@@ -100,6 +100,7 @@ export function loginView(app, { school, maintenance, onDone }) {
     b.innerHTML = String(icon(show ? 'eyeoff' : 'eye'));
   };
   app.querySelector('[data-apply]').onclick = () => applyForm(school);
+  app.querySelector('[data-forgot]').onclick = () => forgotForm(app.querySelector('#lg-user').value.trim());
 
   const form = app.querySelector('.login-form');
   const err = app.querySelector('#lg-err');
@@ -132,6 +133,55 @@ export function loginView(app, { school, maintenance, onDone }) {
     }
   });
   if (matchMedia('(min-width: 960px)').matches) setTimeout(() => form.username.focus({ preventScroll: true }), reduced() ? 0 : 450);
+}
+
+/** "Forgot your password?": emails a reset link when the account has an email, otherwise alerts the office. */
+export function forgotForm(username = '') {
+  return modal({
+    title: 'Forgot your password?', submit: 'Reset password',
+    body: html`<div class="form">
+      <p class="small muted">Enter your username or Student ID. If your account has an email address, we'll send you a link to choose a new password. If not, the school office will be told so they can reset it for you.</p>
+      ${field('Username or Student ID', 'username', { required: true, value: username, attrs: 'autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false"' })}
+    </div>`,
+    onSubmit: async (d, _f, close) => {
+      const r = await post('/auth/forgot', { username: d.username.trim() }, { noQueue: true, quiet: true });
+      close(true);
+      modal({ title: 'Request received', body: html`<div class="callout">${icon('mail')}<div>${r.message}</div></div>`, foot: html`<div class="modal-foot"><button type="button" class="btn primary" data-act="__close">OK</button></div>` });
+    },
+  });
+}
+
+/** Page opened from the reset email (/reset?t=…): choose a new password. */
+export function resetView(app, token) {
+  document.title = 'Choose a new password';
+  // Take the one-time token out of the address bar so it isn't kept in history or shared by accident.
+  history.replaceState(null, '', '/reset');
+  const render = (inner) => {
+    app.innerHTML = String(html`<div class="verify"><div class="verify-card">
+      <a class="brandline" href="/"><img src="/icons/logo-128.jpg" alt="" width="36" height="36"><b>Reset your password</b></a>${inner}</div></div>`);
+  };
+  if (!token) {
+    render(html`<div class="verify-bad">${icon('alert')}<div><b>This link is incomplete</b><span>Open the link from your email again, or ask for a new one on the sign-in page.</span></div></div>
+      <a class="btn primary block" href="/" style="margin-top:14px">Go to sign in</a>`);
+    return;
+  }
+  render(html`<form class="form" id="rf" style="margin-top:8px">
+    ${field('New password', 'password', { type: 'password', required: true, hint: 'At least 8 characters, with letters and numbers', attrs: 'autocomplete="new-password" minlength="8"' })}
+    ${field('Confirm new password', 'confirm', { type: 'password', required: true, attrs: 'autocomplete="new-password"' })}
+    <p class="login-err" id="rf-err" role="alert" aria-live="assertive"></p>
+    <button class="btn primary block" type="submit">Save new password</button></form>`);
+  const f = app.querySelector('#rf'), err = app.querySelector('#rf-err');
+  f.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    err.textContent = '';
+    if (f.password.value !== f.confirm.value) { err.textContent = 'The passwords do not match'; return; }
+    const btn = f.querySelector('button[type=submit]'); btn.disabled = true;
+    try {
+      await post('/auth/reset', { token, password: f.password.value }, { noQueue: true, quiet: true });
+      render(html`<div class="verify-ok">${icon('badgecheck')}<div><b>Password changed</b><span>You can now sign in with your new password. You were signed out on all other devices.</span></div></div>
+        <a class="btn primary block" href="/" style="margin-top:14px">Sign in</a>`);
+    } catch (ex) { err.textContent = ex.message; btn.disabled = false; }
+  });
 }
 
 /** Public "Apply to enrol" form: creates an enquiry for the office (no account is created). */

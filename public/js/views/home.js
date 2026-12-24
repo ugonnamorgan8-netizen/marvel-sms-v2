@@ -9,6 +9,29 @@ export async function home(ctx) {
   if (!ctx.isCurrent()) return;
   ctx.setTitle('Home');
   ({ student, instructor, receptionist, admin, ceo, developer })[d.role](ctx, d);
+  pushNudge(ctx);
+}
+
+/** One-time card offering phone notifications (only where they can work and the person hasn't decided yet). */
+async function pushNudge(ctx) {
+  if (localStorage.getItem('pushNudgeHidden') || !('Notification' in window) || Notification.permission !== 'default') return;
+  const { pushStatus, enablePush } = await import('../push.js');
+  if ((await pushStatus()) !== 'off' || !ctx.isCurrent()) return;
+  const anchor = ctx.el.querySelector('.card');
+  if (!anchor) return;
+  const card = document.createElement('div');
+  card.className = 'card';
+  card.innerHTML = String(html`<div class="row between" style="align-items:flex-start"><div class="row" style="align-items:flex-start">${icon('bell')}<div><b>Get alerts on your phone</b>
+      <div class="small muted">Lesson reminders, payment confirmations and school news, even when the app is closed.</div>
+      <button class="btn sm primary" style="margin-top:10px" data-n="on">${icon('bell', 'sm')} Turn on</button></div></div>
+    <button class="btn xs ghost" data-n="no" aria-label="Not now">${icon('x', 'sm')}</button></div>`);
+  anchor.before(card);
+  card.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-n]'); if (!b) return;
+    if (b.dataset.n === 'on') { try { await enablePush(); toast('Notifications turned on', 'ok'); } catch (ex) { toast(ex.message, 'bad'); } }
+    localStorage.setItem('pushNudgeHidden', '1');
+    card.remove();
+  });
 }
 
 function installCard() {

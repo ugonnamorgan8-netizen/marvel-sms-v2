@@ -236,7 +236,7 @@ router.get('/payments', requirePerm('payments.view'), h(async (req, res) => {
   const prm = [];
   const add = (sql, v) => { prm.push(v); w.push(sql.replace('?', `$${prm.length}`)); };
   if (req.query.status) add('p.status = ?', req.query.status);
-  if (req.query.student_id) add('p.student_id = ?', Number(req.query.student_id));
+  if (req.query.student_id) add('p.student_id = ?', id(req.query.student_id, 'Student'));
   if (req.query.flagged === '1') w.push(`cardinality(p.flags) > 0 AND p.status <> 'rejected'`);
   if (req.query.unreconciled === '1') w.push(`p.status = 'confirmed' AND p.reconciled_at IS NULL`);
   if (req.query.from) add('p.paid_on >= ?', date(req.query.from, 'From'));

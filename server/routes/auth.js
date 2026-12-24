@@ -1,5 +1,7 @@
 const router = require('express').Router();
 const bcrypt = require('bcryptjs');
+const crypto = require('crypto');
+const mail = require('../mail');
 const { rateLimit, store, ipKey } = require('../ratelimit');
 const db = require('../db');
 const audit = require('../audit');
@@ -145,6 +147,81 @@ router.put('/avatar', h(async (req, res) => {
   }
   const r = await db.one(`SELECT CASE WHEN avatar_upload_id IS NOT NULL THEN 'up:' || avatar_upload_id ELSE avatar_preset END AS avatar FROM users WHERE id = $1`, [req.user.id]);
   res.json({ ok: true, avatar: r.avatar });
+}));
+
+// ───── Forgotten password ─────
+// The reply is always the same, so it never reveals whether an account or an email address exists. With an email on
+// file (and email configured) a one-time link valid for 30 minutes is sent; otherwise the office is asked to help.
+const forgotLimiter = [
+  rateLimit({ windowMs: 60 * 60_000, limit: 30, standardHeaders: true, legacyHeaders: false, store: store('forgotip'), keyGenerator: ipKey,
+    message: { error: 'Too many reset requests. Try again later.' } }),
+  rateLimit({ windowMs: 60 * 60_000, limit: 3, standardHeaders: true, legacyHeaders: false, store: store('forgot'),
+    keyGenerator: (req) => String(req.body?.username || '').trim().toLowerCase().slice(0, 64) || ipKey(req),
+    message: { error: 'A reset was already requested for this account. Check your email or ask the office.' } }),
+];
+const FORGOT_REPLY = { ok: true, message: 'If this account has an email address on file, a reset link is on its way (check spam too). Otherwise the school office has been told and will reset it for you.' };
+const sha256 = (t) => crypto.createHash('sha256').update(t).digest('hex');
+const publicBase = (req) => (process.env.PUBLIC_URL || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '');
+
+router.post('/forgot', forgotLimiter, h(async (req, res) => {
+  const username = str(req.body.username, 'Username', { required: true, max: 80 });
+  const u = await db.one(`SELECT id, username, full_name, email, role, status FROM users WHERE lower(username) = lower($1)`, [username]);
+  if (!u || u.status !== 'active') return res.json(FORGOT_REPLY);
+  const s = await getSettings();
+  if (u.email && mail.enabled()) {
+    const token = crypto.randomBytes(32).toString('base64url');
+    await db.tx(async (c) => {
+      await c.query('UPDATE password_resets SET used_at = now() WHERE user_id = $1 AND used_at IS NULL', [u.id]); // older links stop working
+      await c.query(`INSERT INTO password_resets (user_id, token_hash, expires_at, ip) VALUES ($1, $2, now() + interval '30 minutes', $3)`, [u.id, sha256(token), ipOf(req)]);
+    });
+    await audit.log(req, 'auth.reset_requested', 'user', u.id, { via: 'email' });
+    const link = `${publicBase(req)}/reset?t=${token}`;
+    const school = s.school?.name || 'Marvel Driving School';
+    const first = (u.full_name || '').split(' ')[0] || 'there';
+    const esc = (v) => String(v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+    // Sent after the reply so the response time is the same whether or not an email goes out.
+    const sending = mail.send({
+      to: u.email,
+      subject: `Reset your ${school} password`,
+      text: `Hello ${first},\n\nSomeone (hopefully you) asked to reset the password for ${u.username}.\nOpen this link within 30 minutes to choose a new password:\n\n${link}\n\nIf you didn't ask for this, ignore this email; your password stays the same.\n\n${school}`,
+      html: `<p>Hello ${esc(first)},</p><p>Someone (hopefully you) asked to reset the password for <b>${esc(u.username)}</b>.</p>
+        <p><a href="${esc(link)}" style="display:inline-block;background:#e0157a;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none">Choose a new password</a></p>
+        <p>The link works once and expires in 30 minutes. If you didn't ask for this, ignore this email; your password stays the same.</p><p>${esc(school)}</p>`,
+    }).catch((e) => console.error('[mail] reset email failed', e.message));
+    res.json(FORGOT_REPLY);
+    if (process.env.VERCEL) { try { require('@vercel/functions').waitUntil(sending); } catch { /* not on Vercel */ } }
+    return;
+  }
+  // No email on file (or email not set up): ask whoever can reset this account.
+  const recent = await db.one(`SELECT 1 FROM notifications WHERE title = 'Password reset requested' AND body LIKE $1 AND created_at > now() - interval '1 hour'`,
+    [`%(@${u.username.replace(/[\\%_]/g, '\\$&')})%`]);
+  if (!recent) {
+    const roles = u.role === 'student' ? ['receptionist', 'admin'] : ['ceo', 'developer'];
+    await notify({ roles }, { title: 'Password reset requested', body: `${u.full_name} (@${u.username}) can't sign in and asked for a password reset. Reset it from their ${u.role === 'student' ? 'student' : 'staff'} page and give them the temporary password in person.`, kind: 'alert', link: u.role === 'student' ? `#/students/${u.id}` : '#/staff' });
+  }
+  await audit.log(req, 'auth.reset_requested', 'user', u.id, { via: 'office' });
+  res.json(FORGOT_REPLY);
+}));
+
+const resetLimiter = rateLimit({ windowMs: 15 * 60_000, limit: 20, standardHeaders: true, legacyHeaders: false, store: store('reset'), keyGenerator: ipKey,
+  message: { error: 'Too many attempts. Try again in 15 minutes.' } });
+
+router.post('/reset', resetLimiter, h(async (req, res) => {
+  const token = str(req.body.token, 'Reset link', { required: true, max: 100 });
+  const next = str(req.body.password, 'New password', { required: true, max: 200 });
+  validatePassword(next);
+  const hash = await bcrypt.hash(next, 11);
+  const done = await db.tx(async (c) => {
+    const r = await c.one(
+      `UPDATE password_resets SET used_at = now() WHERE token_hash = $1 AND used_at IS NULL AND expires_at > now() RETURNING user_id`, [sha256(token)]);
+    if (!r) return null;
+    return c.one(`UPDATE users SET password_hash = $2, must_change_password = false, token_version = token_version + 1, failed_logins = 0, locked_until = NULL
+                   WHERE id = $1 AND status = 'active' RETURNING id, full_name`, [r.user_id, hash]);
+  });
+  if (!done) throw bad('This reset link has expired or was already used. Ask for a new one from the sign-in page.');
+  await audit.log(req, 'auth.password_reset', 'user', done.id, { via: 'email' });
+  await notify({ user: done.id }, { title: 'Password changed', body: 'Your password was reset using a link sent to your email. If this wasn\u2019t you, tell the school office straight away.', kind: 'alert' });
+  res.json({ ok: true });
 }));
 
 module.exports = { router, validatePassword };

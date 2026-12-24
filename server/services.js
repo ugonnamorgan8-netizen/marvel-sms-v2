@@ -65,6 +65,7 @@ async function notify(to, { title, body, kind = 'info', link = null, by = null }
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
       [title, body, kind, audience, role, user, link, by]
     );
+    require('./push').markPending(); // also goes to phones, right after this request
   };
   if (to.all) return ins('all', null, null);
   if (to.user) return ins('user', null, to.user);

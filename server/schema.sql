@@ -515,3 +515,35 @@ SELECT u.id AS student_id,
        COALESCE((SELECT sum(amount) FROM charges c WHERE c.student_id = u.id AND c.status = 'active'), 0)
      - COALESCE((SELECT sum(amount) FROM payments p WHERE p.student_id = u.id AND p.status = 'confirmed'), 0) AS balance
 FROM users u WHERE u.role = 'student';
+
+-- ───── Phone push notifications (v3.5) ─────
+-- Subscriptions are switched off (revoked_at), never deleted: the app role has no DELETE right here.
+CREATE TABLE IF NOT EXISTS push_subscriptions (
+  id          serial PRIMARY KEY,
+  user_id     int NOT NULL REFERENCES users(id),
+  endpoint    text NOT NULL UNIQUE,
+  p256dh      text NOT NULL,
+  auth        text NOT NULL,
+  user_agent  text,
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  last_ok_at  timestamptz,
+  revoked_at  timestamptz
+);
+CREATE INDEX IF NOT EXISTS push_user_idx ON push_subscriptions (user_id) WHERE revoked_at IS NULL;
+-- Outbox marker: a notification is pushed once. Older ones count as already handled, so nobody is flooded at launch.
+ALTER TABLE notifications ADD COLUMN IF NOT EXISTS pushed_at timestamptz;
+UPDATE notifications SET pushed_at = created_at WHERE pushed_at IS NULL AND created_at < now() - interval '1 hour';
+CREATE INDEX IF NOT EXISTS notifications_unpushed_idx ON notifications (id) WHERE pushed_at IS NULL;
+
+-- ───── Self-service password reset by email (v3.5) ─────
+-- Only a SHA-256 of each link's token is stored; links expire after 30 minutes and work once.
+CREATE TABLE IF NOT EXISTS password_resets (
+  id          serial PRIMARY KEY,
+  user_id     int NOT NULL REFERENCES users(id),
+  token_hash  text NOT NULL UNIQUE,
+  expires_at  timestamptz NOT NULL,
+  used_at     timestamptz,
+  ip          text,
+  created_at  timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS password_resets_user_idx ON password_resets (user_id, created_at DESC);

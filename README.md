@@ -154,6 +154,13 @@ Safety checks:
 
 Supported alert formats: GTBank, Zenith, Access, UBA and First Bank SMS styles, plus HTML alert emails. Others can be checked with **Test with a real alert**.
 
+## Notifications, password resets and uptime alerts
+
+- **Phone push notifications.** Every in-app notification is also pushed to the phones of the people it is for (Web Push, no third-party account). People turn it on under **Profile → Phone notifications** or from the card on the home page. On iPhone/iPad it works in the installed app (Add to Home Screen, iOS 16.4+). Needs `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` and `VAPID_SUBJECT`; without them the option is hidden. Signing out stops that phone getting the person's alerts.
+- **Forgot password.** The sign-in page has a *Forgot your password?* link. If the account has an email address and `SMTP_*` is set, a one-time link valid for 30 minutes is emailed (only a hash of it is stored). Otherwise the office (front desk/admin for students, CEO/developer for staff) gets an alert to reset it. The reply never reveals whether an account exists.
+- **Developer alerts.** The first server error in an hour alerts the developer in the app and on the phone; a daily summary follows.
+- **Downtime alert.** `.github/workflows/uptime.yml` checks `/api/health` every 30 minutes from 06:00 to 21:30 (Nigeria time). If the app is down it opens a GitHub issue *Marvel SMS is down* (GitHub emails you) and closes it when the app is back. Set the repository variable `SITE_URL` if the address changes. GitHub pauses scheduled workflows after 60 days without repository activity; re-enable it from the Actions tab if that happens.
+
 ## Anti-fraud controls
 
 | Risk | Control |

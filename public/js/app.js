@@ -1,6 +1,6 @@
 import { html, raw, icon, api, get, post, toast, fail, initials, modal, acts, avatar, pageSkeleton, outbox, invalidate, showCredentials } from './core.js';
 import { S, can, go } from './state.js';
-import { loginView, changePasswordView, verifyView } from './views/auth.js';
+import { loginView, changePasswordView, verifyView, resetView } from './views/auth.js';
 
 const app = document.getElementById('app');
 
@@ -272,6 +272,8 @@ export async function boot() {
   // Public pages (no sign-in): certificate verification from the QR code.
   const vm = /^\/verify(?:\/([^/]+))?\/?$/.exec(location.pathname);
   if (vm) return verifyView(app, vm[1] ? decodeURIComponent(vm[1]) : '');
+  // Password reset link from the email (no sign-in needed).
+  if (/^\/reset\/?$/.test(location.pathname)) return resetView(app, new URLSearchParams(location.search).get('t') || '');
   // Instant start: draw the app from the last known session while we check it with the server.
   const cached = !S.me && JSON.parse(localStorage.getItem('msme') || 'null');
   if (cached?.user && !cached.user.must_change_password) {
@@ -298,6 +300,7 @@ export async function boot() {
   outbox.flush();
 }
 export async function logout() {
+  await import('./push.js').then((m) => m.dropPushOnSignOut()).catch(() => {}); // a shared phone stops getting this person's alerts
   await post('/auth/logout').catch(() => {});
   await caches?.delete('marvel-api').catch(() => {});
   invalidate();
@@ -343,6 +346,11 @@ window.addEventListener('offline', netStatus);
 // ───── PWA ─────
 window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); S.installEvt = e; window.dispatchEvent(new CustomEvent('app:installable')); });
 if ('serviceWorker' in navigator) {
+  // A tapped phone notification asks an already-open window to show its page.
+  navigator.serviceWorker.addEventListener('message', (e) => {
+    const u = e.data?.type === 'open' && typeof e.data.url === 'string' ? new URL(e.data.url) : null;
+    if (u && u.origin === location.origin && u.hash.startsWith('#/')) location.hash = u.hash.slice(1);
+  });
   // A new deploy installs a new service worker. When it takes over, switch this tab to the new code: at once if the
   // tab is in the background, otherwise on the next page change so nobody loses what they are typing.
   let updateReady = false;

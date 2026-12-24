@@ -1,0 +1,60 @@
+# Uptime alert: checks the live app every 30 minutes from 06:00 to 21:30 Nigeria time.
+# If it is down, an issue titled "Marvel SMS is down" is opened, which emails the repository owner,
+# and this run fails, which GitHub also emails about. When the app is back, the issue is closed with a note.
+# Checks stop overnight to save the database's free monthly compute; run it any time from the Actions tab.
+name: Uptime check
+
+on:
+  schedule:
+    - cron: '*/30 5-20 * * *'   # UTC = Nigeria time minus 1 hour
+  workflow_dispatch:
+
+permissions:
+  issues: write
+  contents: read
+
+concurrency:
+  group: uptime
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      SITE_URL: ${{ vars.SITE_URL || 'https://marvel-sms-pwa.vercel.app' }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TITLE: Marvel SMS is down
+    steps:
+      - name: Check the app (3 tries, allowing for a cold start)
+        id: probe
+        run: |
+          ok=0; detail=""
+          for i in 1 2 3; do
+            code=$(curl -s -o body.txt -w '%{http_code}' --max-time 30 "$SITE_URL/api/health" || echo 000)
+            if [ "$code" = "200" ] && grep -q '"ok":true' body.txt; then ok=1; break; fi
+            detail="HTTP $code: $(head -c 200 body.txt 2>/dev/null)"
+            echo "Try $i failed ($detail)"; [ $i -lt 3 ] && sleep 30
+          done
+          echo "ok=$ok" >> "$GITHUB_OUTPUT"
+          { echo "detail<<EOF"; echo "$detail"; echo "EOF"; } >> "$GITHUB_OUTPUT"
+
+      - name: Open or close the alert issue
+        env:
+          OK: ${{ steps.probe.outputs.ok }}
+          DETAIL: ${{ steps.probe.outputs.detail }}
+        run: |
+          now=$(TZ=Africa/Lagos date '+%d %b %Y, %H:%M')
+          open=$(gh issue list --state open --search "\"$TITLE\" in:title" --json number --jq '.[0].number // empty')
+          if [ "$OK" = "1" ]; then
+            echo "App is up."
+            if [ -n "$open" ]; then gh issue close "$open" --comment "Back up at $now (Nigeria time)."; fi
+          else
+            if [ -z "$open" ]; then
+              printf 'The app at %s did not answer its health check at %s (Nigeria time), after 3 tries.\n\nLast response: `%s`\n\nWhat to check: the Vercel dashboard (deployments and logs) and the Neon console (is the database running, has the free compute run out?).\nThis issue closes itself when the app is back.\n' "$SITE_URL" "$now" "$DETAIL" > issue.md
+              gh issue create --title "$TITLE" --body-file issue.md
+            fi
+            echo "::error::App is down: $DETAIL"
+            exit 1
+          fi

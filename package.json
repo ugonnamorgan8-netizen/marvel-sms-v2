@@ -1,8 +1,8 @@
 {
   "name": "marvel-sms",
-  "version": "3.4.0",
+  "version": "3.5.0",
   "private": true,
-  "description": "Marvel Driving School Management System (PWA) \u2014 Express + Neon Postgres",
+  "description": "Marvel Driving School Management System (PWA) — Express + Neon Postgres",
   "main": "server/index.js",
   "scripts": {
     "start": "node server/index.js",
@@ -17,6 +17,7 @@
   },
   "license": "UNLICENSED",
   "dependencies": {
+    "@vercel/functions": "^4.0.8",
     "bcryptjs": "^3.0.3",
     "compression": "^1.8.2",
     "cookie-parser": "^1.4.7",
@@ -25,9 +26,11 @@
     "express-rate-limit": "^8.7.6",
     "helmet": "^9.0.0",
     "jsonwebtoken": "^9.0.3",
+    "nodemailer": "^11.1.0",
     "pdfkit": "^0.21.0",
     "pg": "^8.23.1",
     "qrcode": "^1.5.4",
-    "unpdf": "^3.1.0"
+    "unpdf": "^3.1.0",
+    "web-push": "^4.0.0"
   }
 }

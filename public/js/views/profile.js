@@ -25,6 +25,7 @@ export async function profile(ctx) {
         : inst.ios ? html`<p class="small muted">To install on iPhone or iPad: tap the <b>Share</b> button ${icon('share', 'sm')} (on newer iOS it is under <b>•••</b>), choose <b>Add to Home Screen</b>, then tap <b>Add</b>.</p>`
         : html`<p class="small muted">To install: in Chrome, open the three-dot menu and choose <b>Install app</b> / <b>Add to Home screen</b>. On iPhone, tap Share, then <b>Add to Home Screen</b>.</p>`}
       <div><button class="btn sm" data-act="tour">${icon('signpost', 'sm')} Take the tour again</button></div></div>
+    <div class="card stack" id="pushcard"><h3>Phone notifications</h3><p class="small muted">Checking this device…</p></div>
     <form class="card form" data-form="pw"><h3>Change password</h3>
       ${field('Current password', 'current', { type: 'password', required: true, attrs: 'autocomplete="current-password"' })}
       <div class="two">${field('New password', 'next', { type: 'password', required: true, attrs: 'autocomplete="new-password" minlength="8"' })}${field('Confirm', 'confirm', { type: 'password', required: true, attrs: 'autocomplete="new-password"' })}</div>
@@ -40,7 +41,32 @@ export async function profile(ctx) {
       f.reset(); toast('Password changed', 'ok');
     },
   });
+  // Phone notifications: state depends on the device, so it is filled in after the page draws.
+  const PUSH_TEXT = {
+    'off-server': 'Phone notifications are not available yet. The school is still setting them up.',
+    'needs-install': 'On iPhone and iPad, add this app to your Home Screen first (see above), open it from there, then turn notifications on here.',
+    unsupported: 'This browser can\u2019t show notifications. Try Chrome on Android, or the installed app on iPhone.',
+    blocked: 'Notifications are blocked for this site. Allow them in your browser or phone settings, then come back here.',
+  };
+  const paintPush = async () => {
+    const box = ctx.el.querySelector('#pushcard');
+    if (!box) return;
+    const { pushStatus } = await import('../push.js');
+    const st = await pushStatus();
+    if (!box.isConnected) return;
+    box.innerHTML = String(html`<h3>Phone notifications</h3>
+      ${st === 'on' ? html`<p class="small muted">${icon('check2', 'sm')} On for this device. Lesson reminders, payment confirmations and school updates will pop up on your phone.</p>
+          <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn sm" data-act="pushtest">${icon('send', 'sm')} Send a test</button><button class="btn sm ghost" data-act="pushoff">Turn off</button></div>`
+        : st === 'off' ? html`<p class="small muted">Get lesson reminders, payment confirmations and school updates on this phone, even when the app is closed.</p>
+          <div><button class="btn sm primary" data-act="pushon">${icon('bell', 'sm')} Turn on notifications</button></div>`
+        : html`<p class="small muted">${PUSH_TEXT[st]}</p>`}`);
+  };
+  paintPush();
+
   acts(ctx.el, {
+    pushon: async (t) => { t.disabled = true; try { const m = await import('../push.js'); await m.enablePush(); toast('Notifications turned on', 'ok'); } catch (e) { toast(e.message, 'bad'); } paintPush(); },
+    pushoff: async () => { const m = await import('../push.js'); await m.disablePush(); toast('Notifications turned off'); paintPush(); },
+    pushtest: async (t) => { t.disabled = true; try { const m = await import('../push.js'); await m.testPush(); toast('Test sent. It should appear in a few seconds.', 'ok'); } finally { t.disabled = false; } },
     tour: () => { location.hash = '/'; import('../tour.js').then((m) => setTimeout(() => m.startTour({ force: true }), 700)); },
     avatar: async () => { if (await avatarPicker()) ctx.reload(); },
     theme: (t) => { localStorage.setItem('theme', t.dataset.t); applyTheme(); ctx.reload(); },

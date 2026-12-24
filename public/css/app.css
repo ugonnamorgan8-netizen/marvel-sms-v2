@@ -659,3 +659,4 @@ body.is-offline .sidebar { top: 28px; }
 .tour-dots i.on { width: 18px; background: var(--brand); }
 .tour-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 @media (prefers-reduced-motion: reduce) { .tour, .tour-spot, .tour-pop { animation: none; transition: none; } }
+.linkbtn { background: none; border: 0; padding: 4px 2px; font: inherit; color: var(--brand); cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }

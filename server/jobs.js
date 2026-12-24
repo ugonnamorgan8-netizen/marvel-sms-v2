@@ -42,6 +42,11 @@ async function runDaily(d) {
   out.rate_limits_pruned = (await db.query(`DELETE FROM rate_limits WHERE reset_at < now() - interval '1 day'`)).rowCount;
   out.idempotency_pruned = (await db.query(`DELETE FROM idempotency_keys WHERE created_at < now() - interval '14 days'`)).rowCount;
 
+  // 0a. Server errors in the last day: a short summary for the developer (each first error also alerts straight away).
+  const errs = await db.one(`SELECT count(*)::int AS n FROM error_log WHERE at > now() - interval '24 hours'`);
+  out.errors_24h = errs.n;
+  if (errs.n) await notify({ role: 'developer' }, { title: 'Server errors yesterday', body: `${errs.n} request(s) failed on the server in the last 24 hours. Open System → Errors for details.`, kind: 'alert', link: '#/system' });
+
   // 0b. Bank feed health: if automatic confirmation is on but nothing has arrived for 3 days, the forwarder is
   //     probably broken (phone off, app killed, Gmail script stopped) — say so before payments pile up.
   if (s.bank_feed?.enabled) {

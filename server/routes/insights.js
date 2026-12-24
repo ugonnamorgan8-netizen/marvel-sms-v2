@@ -337,7 +337,7 @@ router.get('/audit', requirePerm('audit.view'), h(async (req, res) => {
   const w = [];
   const p = [];
   const add = (sql, v) => { p.push(v); w.push(sql.replaceAll('?', `$${p.length}`)); };
-  if (req.query.actor_id) add('actor_id = ?', Number(req.query.actor_id));
+  if (req.query.actor_id) add('actor_id = ?', id(req.query.actor_id, 'Staff member'));
   if (req.query.entity) add('entity = ?', req.query.entity);
   if (req.query.entity_id) add('entity_id = ?', String(req.query.entity_id));
   if (req.query.q) add('(action ILIKE ? OR actor_name ILIKE ? OR details::text ILIKE ?)', `%${req.query.q}%`);

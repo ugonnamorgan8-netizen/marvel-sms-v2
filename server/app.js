@@ -10,7 +10,8 @@ const cookieParser = require('cookie-parser');
 
 const db = require('./db');
 const { loadUser, requireAuth } = require('./auth');
-const { getSettings } = require('./services');
+const { getSettings, notify } = require('./services');
+const push = require('./push');
 const { HttpError } = require('./util');
 const jobs = require('./jobs');
 const { rateLimit, store, userOrIpKey } = require('./ratelimit');
@@ -47,6 +48,17 @@ app.use(compression());
 app.use(express.json({ limit: '5mb' }));
 app.use(cookieParser());
 
+// Tell the developer (in-app + phone) when the server fails, at most once an hour so a bad spell isn't a flood.
+let lastAlert = 0;
+function alertDeveloper(req, err) {
+  if (Date.now() - lastAlert < 10 * 60_000) return;
+  lastAlert = Date.now();
+  db.one(`SELECT 1 FROM notifications WHERE title = 'Server error' AND created_at > now() - interval '1 hour'`)
+    .then((recent) => recent ? null : notify({ role: 'developer' }, { title: 'Server error', body: `${req.method} ${req.originalUrl.split('?')[0].slice(0, 80)} failed: ${String(err.message).slice(0, 140)}. See System → Errors.`, kind: 'alert', link: '#/system' }))
+    .then(() => push.kick({ force: true }))
+    .catch(() => {});
+}
+
 // ── API ──
 const api = express.Router();
 api.use((req, res, next) => {
@@ -59,6 +71,7 @@ api.use((req, res, next) => {
   }
   next();
 });
+api.use(push.afterResponse); // push new notifications to phones after each response
 const pdfkit = require('./pdfkit');
 api.use((req, _res, next) => (pdfkit.PDF_PATH.test(req.path) ? pdfkit.load().then(() => next(), next) : next())); // PDF library, only where needed
 api.use(loadUser);
@@ -105,6 +118,7 @@ api.use((req, _res, next) => {
   if (!process.env.VERCEL) jobs.maybeRunDaily(); // fire-and-forget; runs at most once per day (Vercel uses Cron instead)
   next();
 });
+api.use(require('./routes/push').router);
 api.use(require('./routes/people').router);
 api.use(require('./routes/finance').router);
 api.use(require('./routes/training').router);
@@ -138,10 +152,12 @@ app.use((err, req, res, _next) => {
   if (err.type === 'entity.too.large') (status = 413), (message = 'Upload too large');
   if (err.code === '23505') (status = 409), (message = 'That record already exists');
   if (err.code === 'P0001') status = 400; // raised by our database guard triggers
+  if (err.code === '22003' || err.code === '22P02') (status = 400), (message = 'Invalid value in the request'); // number out of range / malformed
   if (status >= 500) {
     console.error(`[${req.method} ${req.originalUrl}]`, err);
     db.query('INSERT INTO error_log (method, path, message, stack, user_id) VALUES ($1,$2,$3,$4,$5)',
       [req.method, req.originalUrl.slice(0, 300), String(err.message).slice(0, 1000), String(err.stack || '').slice(0, 4000), req.user?.id || null]).catch(() => {});
+    alertDeveloper(req, err);
     if (PROD) message = 'Something went wrong. The developer has been notified.';
   }
   if (res.headersSent) return res.end();

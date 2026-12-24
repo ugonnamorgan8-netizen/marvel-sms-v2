@@ -69,7 +69,11 @@ function date(v, name, { required = false } = {}) {
   return v;
 }
 function id(v, name = 'id') {
-  return num(v, name, { required: true, min: 1, int: true });
+  if (v === undefined || v === null || v === '') throw bad(`${name} is required`);
+  const n = Number(v);
+  // Database ids are 32-bit; anything bigger can't exist (and would make Postgres throw), so answer "invalid".
+  if (!Number.isInteger(n) || n < 1 || n > 2147483647) throw bad(`Invalid ${name}`);
+  return n;
 }
 
 function ipOf(req) {

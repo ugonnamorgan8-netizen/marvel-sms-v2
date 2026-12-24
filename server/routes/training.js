@@ -86,8 +86,8 @@ router.get('/sessions', h(async (req, res) => {
   if (req.user.role === 'student') add('t.student_id = ?', req.user.id);
   else if (req.user.role === 'instructor') add('t.instructor_id = ?', req.user.id);
   else if (!can(req.user, 'sessions.view')) throw forbidden();
-  if (req.query.student_id) add('t.student_id = ?', Number(req.query.student_id));
-  if (req.query.instructor_id) add('t.instructor_id = ?', Number(req.query.instructor_id));
+  if (req.query.student_id) add('t.student_id = ?', id(req.query.student_id, 'Student'));
+  if (req.query.instructor_id) add('t.instructor_id = ?', id(req.query.instructor_id, 'Instructor'));
   if (req.query.status) add('t.status = ?', req.query.status);
   if (req.query.from) add(`(t.scheduled_at AT TIME ZONE '${db.TZ}')::date >= ?`, date(req.query.from, 'From'));
   if (req.query.to) add(`(t.scheduled_at AT TIME ZONE '${db.TZ}')::date <= ?`, date(req.query.to, 'To'));
