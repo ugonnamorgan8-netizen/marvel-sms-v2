@@ -22,8 +22,7 @@ export async function list(ctx) {
       { label: 'Days left', render: (s) => (s.days_left == null ? '—' : s.days_left < 0 ? html`<span class="badge bad">Ended</span>` : s.days_left) },
       ...(mine ? [] : [{ label: 'Balance', cls: 'num', render: (s) => (s.balance > 0 ? html`<b style="color:var(--bad)">${naira(s.balance)}</b>` : html`<span class="badge ok">Paid</span>`) }]),
       { label: 'Status', render: (s) => html`${badge(s.training_status)} ${s.status === 'suspended' ? badge('suspended') : ''}` },
-    ], rows, { onRow: 'open', emptyMsg: q.q ? 'No matches' : 'No students yet', emptyText: can('students.manage') ? 'Register your first student with “New student”.' : '' })}</div>
-    ${can('students.manage') ? html`<button class="fab" data-act="new" aria-label="New student">${icon('plus')}</button>` : ''}`);
+    ], rows, { onRow: 'open', emptyMsg: q.q ? 'No matches' : 'No students yet', emptyText: can('students.manage') ? 'Register your first student with “New student”.' : '' })}</div>`);
   acts(ctx.el, {
     open: (t) => go(`/students/${t.dataset.id}`),
     new: async () => { const id = await newStudent(); if (id) go(`/students/${id}`); },

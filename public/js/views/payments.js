@@ -46,8 +46,7 @@ export async function list(ctx) {
       { label: 'Reference', render: (p) => p.bank_reference || p.receipt_no || '—' },
       { label: 'Status', render: (p) => html`<div class="row wrap" style="gap:4px;justify-content:flex-end">${badge(p.status)}${p.status === 'confirmed' && !p.reconciled_at ? html`<span class="badge">Unmatched</span>` : ''}${flags(p.flags)}</div>` },
       { label: '', render: (p) => html`<button class="btn xs ghost" data-act="open" data-id="${p.id}">View</button>` },
-    ], rows, { emptyMsg: v === 'pending' ? 'Nothing to verify' : 'No payments', emptyText: v === 'pending' ? 'New student payments will appear here.' : '' })}</div>
-    ${can('payments.record') ? html`<button class="fab" data-act="record" aria-label="Record payment">${icon('plus')}</button>` : ''}`);
+    ], rows, { emptyMsg: v === 'pending' ? 'Nothing to verify' : 'No payments', emptyText: v === 'pending' ? 'New student payments will appear here.' : '' })}</div>`);
 
   if (reconciling) {
     ctx.el.addEventListener('change', () => {
@@ -342,8 +341,7 @@ export async function expenses(ctx) {
       { label: 'Receipt', render: (e) => (e.proof_id ? html`<a href="/api/uploads/${e.proof_id}" target="_blank" class="btn xs">${icon('file', 'sm')} View</a>` : html`<span class="badge warn">None</span>`) },
       { label: 'Status', render: (e) => html`${badge(e.status)}${e.decision_note ? html`<div class="tiny muted">${e.decision_note}</div>` : ''}` },
       ...(ceo ? [{ label: '', render: (e) => (e.status === 'pending' ? html`<div class="row" style="gap:4px"><button class="btn xs ok" data-act="approve" data-id="${e.id}">Approve</button><button class="btn xs danger" data-act="reject" data-id="${e.id}">Reject</button></div>` : '') }] : []),
-    ], rows, { emptyMsg: 'No expenses recorded' })}</div>
-    <button class="fab" data-act="new" aria-label="Record expense">${icon('plus')}</button>`);
+    ], rows, { emptyMsg: 'No expenses recorded' })}</div>`);
   acts(ctx.el, {
     new: async () => {
       const vehicles = await get('/vehicles').catch(() => []);

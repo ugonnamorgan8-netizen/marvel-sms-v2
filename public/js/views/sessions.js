@@ -24,8 +24,7 @@ export async function list(ctx) {
     ${rows.length ? Object.entries(byDay).map(([day, list]) => html`
       <div style="margin-bottom:16px"><div class="small muted" style="font-weight:650;margin:0 4px 8px">${day === today ? 'Today' : weekday(day + 'T12:00:00')}</div>
       <div class="card pad0"><div class="list">${list.map((t) => row(t, student))}</div></div></div>`)
-    : html`<div class="card">${empty(v === 'upcoming' ? 'No upcoming lessons' : 'Nothing here', v === 'upcoming' && can('sessions.schedule') ? 'Schedule one with the button above.' : '', 'calendar')}</div>`}
-    ${can('sessions.schedule') ? html`<button class="fab" data-act="new" aria-label="Schedule">${icon('plus')}</button>` : ''}`);
+    : html`<div class="card">${empty(v === 'upcoming' ? 'No upcoming lessons' : 'Nothing here', v === 'upcoming' && can('sessions.schedule') ? 'Schedule one with the button above.' : '', 'calendar')}</div>`}`);
 
   acts(ctx.el, {
     new: async () => { if (await scheduleLesson()) ctx.reload(); },
