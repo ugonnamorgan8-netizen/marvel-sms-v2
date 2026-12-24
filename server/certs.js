@@ -106,6 +106,7 @@ function publicBase(req) {
  * data: { name, course, date, completed, certificate_no, student_code, signatory, verify_url }
  */
 async function render(res, { template, data, school, filename, watermark }) {
+  await pk.load();
   const layout = template?.layout ? cleanLayout(template.layout) : DEFAULT_LAYOUT;
   const [W, H] = PAGE[layout.orientation];
   const doc = new pk.PDFDocument({ size: 'A4', layout: layout.orientation, margin: 0, info: { Title: `Certificate ${data.certificate_no}`, Author: school.name } });

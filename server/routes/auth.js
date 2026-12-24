@@ -8,7 +8,8 @@ const { getSettings, notify } = require('../services');
 const { h, str, bad, HttpError, ipOf, phone: phoneOk } = require('../util');
 
 // Compared against when the username does not exist, so response time doesn't reveal valid usernames.
-const DUMMY_HASH = bcrypt.hashSync('timing-equaliser-' + Math.random(), 11);
+// A fixed hash (same cost, 11) of a random secret nobody knows: computing one at startup cost ~300 ms per cold start.
+const DUMMY_HASH = '$2b$11$s4kNIgez5A0wCm5aT85Vy.KjqH.piZKsZ9.Vqpo1WIlplejBX057a';
 const AVATAR_PRESET = /^preset:[a-z]{2,20}:#[0-9a-f]{6}$/;
 
 const loginLimiter = rateLimit({ windowMs: 15 * 60_000, limit: 30, standardHeaders: true, legacyHeaders: false, store: store('login'),

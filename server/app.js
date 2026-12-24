@@ -61,7 +61,8 @@ api.use((req, res, next) => {
   }
   next();
 });
-api.use((_req, _res, next) => { require('./pdfkit').ready.then(() => next(), next); }); // PDF library ready (instant after first load)
+const pdfkit = require('./pdfkit');
+api.use((req, _res, next) => (pdfkit.PDF_PATH.test(req.path) ? pdfkit.load().then(() => next(), next) : next())); // PDF library, only where needed
 api.use(loadUser);
 api.use(require('./messaging').afterResponse); // send queued WhatsApp/SMS after each response
 api.get('/health', async (_req, res) => {
