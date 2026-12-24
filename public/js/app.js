@@ -133,9 +133,9 @@ function renderShell() {
     more: () => modal({
       title: 'Menu',
       body: html`<div class="sheet-menu">${items.filter((i) => !TAB_PICK[S.me.role].includes(i.path)).map((i) =>
-        html`<a href="#${i.path}" data-act="__close">${icon(i.icon)}${i.label}${i.badge && i.badge() ? html`<span class="pill">${i.badge()}</span>` : ''}</a>`)}
-        <a href="#/profile" data-act="__close">${icon('user')}Profile</a></div>`,
-      acts: { __close: (t, e, close) => { close(); location.hash = t.getAttribute('href'); } },
+        html`<a href="#${i.path}" data-act="menugo">${icon(i.icon)}${i.label}${i.badge && i.badge() ? html`<span class="pill">${i.badge()}</span>` : ''}</a>`)}
+        <a href="#/profile" data-act="menugo">${icon('user')}Profile</a></div>`,
+      acts: { menugo: (t, e, close) => { close(); location.hash = t.getAttribute('href'); } },
     }),
   });
   document.getElementById('backbtn').onclick = () => history.back();
