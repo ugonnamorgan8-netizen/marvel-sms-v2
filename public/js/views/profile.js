@@ -23,7 +23,8 @@ export async function profile(ctx) {
         : S.installEvt ? html`<button class="btn primary" data-act="install">${icon('install')} Install Marvel SMS on this device</button>`
         : inst.ios && inst.inApp ? html`<p class="small muted">To install on iPhone, open this page in <b>Safari</b> first, then tap Share ${icon('share', 'sm')} → <b>Add to Home Screen</b>.</p>`
         : inst.ios ? html`<p class="small muted">To install on iPhone or iPad: tap the <b>Share</b> button ${icon('share', 'sm')} (on newer iOS it is under <b>•••</b>), choose <b>Add to Home Screen</b>, then tap <b>Add</b>.</p>`
-        : html`<p class="small muted">To install: in Chrome, open the three-dot menu and choose <b>Install app</b> / <b>Add to Home screen</b>. On iPhone, tap Share, then <b>Add to Home Screen</b>.</p>`}</div>
+        : html`<p class="small muted">To install: in Chrome, open the three-dot menu and choose <b>Install app</b> / <b>Add to Home screen</b>. On iPhone, tap Share, then <b>Add to Home Screen</b>.</p>`}
+      <div><button class="btn sm" data-act="tour">${icon('signpost', 'sm')} Take the tour again</button></div></div>
     <form class="card form" data-form="pw"><h3>Change password</h3>
       ${field('Current password', 'current', { type: 'password', required: true, attrs: 'autocomplete="current-password"' })}
       <div class="two">${field('New password', 'next', { type: 'password', required: true, attrs: 'autocomplete="new-password" minlength="8"' })}${field('Confirm', 'confirm', { type: 'password', required: true, attrs: 'autocomplete="new-password"' })}</div>
@@ -40,6 +41,7 @@ export async function profile(ctx) {
     },
   });
   acts(ctx.el, {
+    tour: () => { location.hash = '/'; import('../tour.js').then((m) => setTimeout(() => m.startTour({ force: true }), 700)); },
     avatar: async () => { if (await avatarPicker()) ctx.reload(); },
     theme: (t) => { localStorage.setItem('theme', t.dataset.t); applyTheme(); ctx.reload(); },
     install: async () => { S.installEvt.prompt(); await S.installEvt.userChoice; S.installEvt = null; ctx.reload(); },

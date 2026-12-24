@@ -228,6 +228,7 @@ async function route() {
     el.replaceChildren(work);
     if (!samePage && navFocus) { el.focus({ preventScroll: true }); }
     navFocus = true;
+    maybeTour();
   } catch (e) {
     clearTimeout(skelTimer);
     if (token !== routeToken) return;
@@ -236,6 +237,15 @@ async function route() {
     box.innerHTML = String(html`<div class="empty" style="padding-top:60px">${icon('alert')}<b>Couldn't load this page</b><span class="small">${e.message}</span><br><br><button class="btn" id="retry">${icon('refresh')} Try again</button></div>`);
     box.querySelector('#retry').onclick = () => route();
   }
+}
+// First-run walkthrough: once per person per device, after their first page has drawn.
+let tourChecked = false;
+function maybeTour() {
+  if (tourChecked || !S.me) return;
+  if (localStorage.getItem(`tour1:${S.me.id}`)) { tourChecked = true; return; }
+  if (document.querySelector('.overlay')) return; // a dialog is open: try on the next page change
+  tourChecked = true;
+  setTimeout(() => import('./tour.js').then((m) => m.startTour()).catch(() => {}), 600);
 }
 export function setTitle(t) {
   const el = document.getElementById('ptitle');
@@ -258,6 +268,7 @@ function saveMe() {
   localStorage.setItem('msme', JSON.stringify({ user: S.me, perms: S.perms, bank: S.bank, autoConfirm: S.autoConfirm, school: S.school }));
 }
 export async function boot() {
+  tourChecked = false;
   // Public pages (no sign-in): certificate verification from the QR code.
   const vm = /^\/verify(?:\/([^/]+))?\/?$/.exec(location.pathname);
   if (vm) return verifyView(app, vm[1] ? decodeURIComponent(vm[1]) : '');
