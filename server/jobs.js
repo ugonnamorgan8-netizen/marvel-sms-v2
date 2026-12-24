@@ -123,7 +123,6 @@ async function runDaily(d) {
 function start() {
   setInterval(maybeRunDaily, 60 * 60_000).unref();
   // Long-running servers also sweep the WhatsApp/SMS queue (retries, quiet-hours releases) every minute.
-  setInterval(() => require('./messaging').kick(), 60_000).unref();
 }
 
 module.exports = { maybeRunDaily, start };

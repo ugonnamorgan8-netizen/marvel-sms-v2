@@ -1,7 +1,7 @@
 // Certificate designer (CEO / developer). Upload the design artwork as the background, then drag the
 // name, number, date, QR code and signature into place. Each save is a new version; issued
 // certificates keep the version they were made with.
-import { html, raw, icon, get, post, field, acts, toast, empty, uploadFile, dateShort, confirmBox, esc } from '../core.js';
+import { html, raw, icon, get, post, field, acts, toast, empty, uploadFile, dateShort, confirmBox, esc, clone } from '../core.js';
 import { S, can } from '../state.js';
 
 const PH_LABEL = { name: 'Student name', course: 'Course', date: 'Issue date', completed: 'Completion date', certificate_no: 'Certificate No.', student_code: 'Student ID', school: 'School name', signatory: 'Signatory', day: 'Day (19th)', month: 'Month', year: 'Year', instructor: "Student's instructor" };
@@ -29,7 +29,7 @@ export async function designer(ctx) {
     name: active ? active.name : 'School certificate',
     bg: active?.background_upload_id || null,
     sig: active?.signature_upload_id || null,
-    layout: structuredClone(active?.layout || d.defaults),
+    layout: clone(active?.layout || d.defaults),
     sel: 0, dirty: false,
   };
   const canEdit = can('certificates.design');
@@ -199,7 +199,7 @@ export async function designer(ctx) {
     remove: () => { els().splice(st.sel, 1); st.sel = Math.max(0, st.sel - 1); st.dirty = true; draw(); },
     orient: (t) => { st.layout.orientation = t.dataset.o; ctx.el.querySelectorAll('#orient button').forEach((b) => b.classList.toggle('on', b === t)); st.dirty = true; draw(); },
     clearbg: () => { st.bg = null; st.layout.frame = 'merit'; st.dirty = true; draw(); },
-    reset: async () => { if (await confirmBox('Start over?', 'Replace the current layout with the built-in one? Your artwork stays.')) { st.layout = { ...structuredClone(d.defaults), orientation: d.defaults.orientation, frame: st.bg ? 'none' : d.defaults.frame }; st.sel = 0; st.dirty = true; draw(); } },
+    reset: async () => { if (await confirmBox('Start over?', 'Replace the current layout with the built-in one? Your artwork stays.')) { st.layout = { ...clone(d.defaults), orientation: d.defaults.orientation, frame: st.bg ? 'none' : d.defaults.frame }; st.sel = 0; st.dirty = true; draw(); } },
     preview: async (t) => {
       t.disabled = true;
       try {

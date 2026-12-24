@@ -13,7 +13,7 @@ const { loadUser, requireAuth } = require('./auth');
 const { getSettings } = require('./services');
 const { HttpError } = require('./util');
 const jobs = require('./jobs');
-const { rateLimit, store } = require('./ratelimit');
+const { rateLimit, store, userOrIpKey } = require('./ratelimit');
 const { idempotency } = require('./idempotency');
 
 const app = express();
@@ -49,8 +49,6 @@ app.use(cookieParser());
 
 // ── API ──
 const api = express.Router();
-// Global per-IP ceiling for the API (generous for real use, stops scraping and brute force).
-api.use(rateLimit({ windowMs: 5 * 60_000, limit: 1500, standardHeaders: true, legacyHeaders: false, store: store('api'), message: { error: 'Too many requests. Please slow down.' } }));
 api.use((req, res, next) => {
   res.setHeader('Cache-Control', 'no-store');
   // CSRF defence: state-changing requests must come from our own JS (custom header can't be sent cross-site without CORS).
@@ -64,7 +62,10 @@ api.use((req, res, next) => {
 const pdfkit = require('./pdfkit');
 api.use((req, _res, next) => (pdfkit.PDF_PATH.test(req.path) ? pdfkit.load().then(() => next(), next) : next())); // PDF library, only where needed
 api.use(loadUser);
-api.use(require('./messaging').afterResponse); // send queued WhatsApp/SMS after each response
+// Global ceiling for the API (generous for real use, stops scraping and brute force). Counted per signed-in
+// person, or per address when signed out, so students sharing a mobile network's address don't block each other.
+api.use(rateLimit({ windowMs: 5 * 60_000, limit: 1500, standardHeaders: true, legacyHeaders: false, store: store('api'), keyGenerator: userOrIpKey,
+  message: { error: 'Too many requests. Please slow down.' } }));
 api.get('/health', async (_req, res) => {
   try {
     await db.one('SELECT 1');
@@ -81,7 +82,6 @@ api.get('/cron/daily', async (req, res, next) => {
     const a = Buffer.from(given), b = Buffer.from(`Bearer ${secret}`);
     if (!secret || a.length !== b.length || !require('crypto').timingSafeEqual(a, b)) return next(new HttpError(401, 'Unauthorized'));
     await jobs.maybeRunDaily();
-    await require('./messaging').kick({ force: true });
     res.json({ ok: true });
   } catch (e) { next(e); }
 });
@@ -112,7 +112,6 @@ api.use(require('./routes/academy').router);
 api.use(require('./routes/insights').router);
 api.use(require('./routes/public').router);
 api.use(require('./routes/bankfeed').router);
-api.use(require('./routes/messaging').router);
 api.use((req, _res, next) => next(new HttpError(404, 'Not found')));
 
 app.use('/api', api);

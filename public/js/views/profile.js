@@ -1,11 +1,12 @@
 import { html, raw, icon, put, post, field, acts, forms, toast, initials, confirmBox, modal, avatar, AVATAR_ICONS, AVATAR_COLORS } from '../core.js';
-import { S, can } from '../state.js';
+import { S, can, installInfo } from '../state.js';
 import { applyTheme, logout, refreshAvatar } from '../app.js';
 
 export async function profile(ctx) {
   const me = S.me;
   const theme = localStorage.getItem('theme') || 'system';
-  const standalone = matchMedia('(display-mode: standalone)').matches;
+  const inst = installInfo();
+  const standalone = inst.standalone;
   ctx.el.innerHTML = String(html`<div class="stack" style="max-width:680px">
     <div class="card row wrap" style="gap:16px">
       <button class="avatar-edit" data-act="avatar" aria-label="Change profile picture">${avatar(me, 'xl')}<span class="avatar-cam">${icon('camera', 'sm')}</span></button>
@@ -16,11 +17,12 @@ export async function profile(ctx) {
     <form class="card form" data-form="profile"><h3>Contact details</h3>
       <div class="two">${field('Phone', 'phone', { type: 'tel', value: me.phone })}${field('Email', 'email', { type: 'email', value: me.email })}</div>
       <button class="btn" type="submit">Save</button></form>
-    ${notifyCard(me)}
     <div class="card stack"><h3>Appearance</h3><div class="seg">${[['system', 'System'], ['light', 'Light'], ['dark', 'Dark']].map(([k, l]) => html`<button data-act="theme" data-t="${k}" class="${theme === k ? 'on' : ''}">${l}</button>`)}</div></div>
     <div class="card stack"><h3>App</h3>
       ${standalone ? html`<p class="small muted">${icon('check2', 'sm')} Installed as an app on this device.</p>`
         : S.installEvt ? html`<button class="btn primary" data-act="install">${icon('install')} Install Marvel SMS on this device</button>`
+        : inst.ios && inst.inApp ? html`<p class="small muted">To install on iPhone, open this page in <b>Safari</b> first, then tap Share ${icon('share', 'sm')} → <b>Add to Home Screen</b>.</p>`
+        : inst.ios ? html`<p class="small muted">To install on iPhone or iPad: tap the <b>Share</b> button ${icon('share', 'sm')} (on newer iOS it is under <b>•••</b>), choose <b>Add to Home Screen</b>, then tap <b>Add</b>.</p>`
         : html`<p class="small muted">To install: in Chrome, open the three-dot menu and choose <b>Install app</b> / <b>Add to Home screen</b>. On iPhone, tap Share, then <b>Add to Home Screen</b>.</p>`}</div>
     <form class="card form" data-form="pw"><h3>Change password</h3>
       ${field('Current password', 'current', { type: 'password', required: true, attrs: 'autocomplete="current-password"' })}
@@ -31,7 +33,6 @@ export async function profile(ctx) {
   </div>`);
   forms(ctx.el, {
     profile: async (d) => { await put('/auth/profile', d); Object.assign(S.me, d); toast('Saved', 'ok'); ctx.reload(); },
-    notify: async (d) => { const r = await put('/me/notify-prefs', { notify_whatsapp: !!d.notify_whatsapp, notify_sms: !!d.notify_sms }); Object.assign(S.me, r); toast('Saved', 'ok'); },
     pw: async (d, f) => {
       if (d.next !== d.confirm) throw new Error('New passwords do not match');
       await post('/auth/change-password', { current: d.current, next: d.next });
@@ -47,20 +48,6 @@ export async function profile(ctx) {
   });
 }
 
-/** WhatsApp / SMS preferences. Shown to everyone; explains when the school hasn't switched messaging on. */
-function notifyCard(me) {
-  const m = S.messaging || {};
-  const digits = String(me.phone || '').replace(/\D/g, '');
-  const hasPhone = digits.length >= 10;
-  return html`<form class="card form" data-form="notify"><h3>${icon('bell')} WhatsApp and SMS alerts</h3>
-    <p class="small muted">Important updates (payments, lessons, exams, certificates) are also sent to your phone, so you see them even when the app is closed.</p>
-    ${!hasPhone ? html`<div class="callout warn small">${icon('phone')}<div>Add your phone number above to receive them.</div></div>` : ''}
-    ${m.enabled ? '' : html`<p class="tiny muted">The school hasn't switched phone alerts on yet. Your choice below is saved for when it does.</p>`}
-    ${field('Send me WhatsApp messages', 'notify_whatsapp', { type: 'checkbox', value: me.notify_whatsapp !== false })}
-    ${field('Send me SMS text messages', 'notify_sms', { type: 'checkbox', value: me.notify_sms !== false })}
-    <p class="tiny muted">Security alerts for your account still appear in the app. Standard WhatsApp data use applies; SMS is free to you.</p>
-    <button class="btn" type="submit">Save</button></form>`;
-}
 
 /** Choose a profile picture: upload a photo (pan + zoom to crop) or pick a preset avatar. */
 async function avatarPicker() {

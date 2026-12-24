@@ -4,7 +4,7 @@ const db = require('../db');
 const audit = require('../audit');
 const { requirePerm, can, MANAGEABLE, ROLE_LABEL } = require('../auth');
 const { notify, studentSummaries, progressOf, eligibility } = require('../services');
-const { h, str, num, date, id, oneOf, bad, forbidden, notFound, tempPassword, ipOf, phone: phoneOk } = require('../util');
+const { h, str, num, date, id, oneOf, bad, forbidden, notFound, tempPassword, ipOf, phone: phoneOk, email: emailOk } = require('../util');
 
 // ───────────────────────── Students ─────────────────────────
 const TRAINING = ['enrolled', 'in_training', 'completed', 'certified', 'withdrawn'];
@@ -75,7 +75,7 @@ function studentFields(b) {
     full_name: str(b.full_name, 'Full name', { required: true, max: 120, min: 3 }),
     certificate_name: str(b.certificate_name, 'Name on certificate', { max: 120 }),
     phone: phoneOk(b.phone, 'Phone'),
-    email: str(b.email, 'Email', { max: 120 }),
+    email: emailOk(b.email, 'Email'),
     gender: oneOf(b.gender, 'Gender', ['male', 'female']),
     dob: date(b.dob, 'Date of birth'),
     address: str(b.address, 'Address', { max: 300 }),
@@ -100,7 +100,7 @@ router.post('/students', requirePerm('students.manage'), h(async (req, res) => {
   const f = studentFields(req.body);
   if (!f.course_id) throw bad('Course is required');
   const pw = tempPassword();
-  const hash = await bcrypt.hash(pw, 10);
+  const hash = await bcrypt.hash(pw, 11);
   const out = await db.tx(async (c) => {
     const course = await c.one('SELECT * FROM courses WHERE id = $1 AND active', [f.course_id]);
     if (!course) throw bad('Course not found or inactive');
@@ -192,7 +192,7 @@ router.post('/students/:id/reset-password', requirePerm('students.manage'), h(as
   const pw = tempPassword();
   const r = await db.one(
     `UPDATE users SET password_hash=$2, must_change_password=true, token_version=token_version+1, failed_logins=0, locked_until=NULL
-      WHERE id=$1 AND role='student' RETURNING username`, [sid, await bcrypt.hash(pw, 10)]);
+      WHERE id=$1 AND role='student' RETURNING username`, [sid, await bcrypt.hash(pw, 11)]);
   if (!r) throw notFound('Student');
   await audit.log(req, 'student.password_reset', 'student', sid);
   res.json({ username: r.username, temp_password: pw });
@@ -224,13 +224,13 @@ router.post('/staff', requirePerm('staff.manage'), h(async (req, res) => {
   const username = str(req.body.username, 'Username', { required: true, min: 3, max: 40 }).toLowerCase();
   if (!/^[a-z0-9._-]+$/.test(username)) throw bad('Username may only contain letters, numbers, dot, dash and underscore');
   const phone = phoneOk(req.body.phone, 'Phone');
-  const email = str(req.body.email, 'Email', { max: 120 });
+  const email = emailOk(req.body.email, 'Email');
   const exists = await db.one('SELECT 1 FROM users WHERE lower(username) = $1', [username]);
   if (exists) throw bad('That username is taken');
   const pw = tempPassword();
   const u = await db.one(
     `INSERT INTO users (username, password_hash, role, full_name, phone, email, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
-    [username, await bcrypt.hash(pw, 10), role, full_name, phone, email, req.user.id]);
+    [username, await bcrypt.hash(pw, 11), role, full_name, phone, email, req.user.id]);
   await audit.log(req, 'staff.created', 'user', u.id, { username, role, full_name });
   if (req.user.role !== 'ceo') {
     await notify({ role: 'ceo' }, { title: 'New staff account', body: `${req.user.full_name} created a ${ROLE_LABEL[role]} account for ${full_name}.`, kind: 'alert', link: '#/staff', by: req.user.id });
@@ -248,7 +248,7 @@ router.put('/staff/:id', requirePerm('staff.manage'), h(async (req, res) => {
   if (uid === req.user.id && role !== target.role) throw bad('You cannot change your own role');
   const full_name = str(req.body.full_name, 'Full name', { required: true, min: 3, max: 120 });
   const phone = phoneOk(req.body.phone, 'Phone');
-  const email = str(req.body.email, 'Email', { max: 120 });
+  const email = emailOk(req.body.email, 'Email');
   await db.query(`UPDATE users SET full_name=$2, phone=$3, email=$4, role=$5,
                     token_version = token_version + CASE WHEN role <> $5 THEN 1 ELSE 0 END WHERE id=$1`,
     [uid, full_name, phone, email, role]);
@@ -274,7 +274,7 @@ router.post('/staff/:id/:action', requirePerm('staff.manage'), h(async (req, res
   if (a === 'reset-password') {
     const pw = tempPassword();
     await db.query(`UPDATE users SET password_hash=$2, must_change_password=true, token_version=token_version+1, failed_logins=0, locked_until=NULL WHERE id=$1`,
-      [uid, await bcrypt.hash(pw, 10)]);
+      [uid, await bcrypt.hash(pw, 11)]);
     out = { username: target.username, temp_password: pw };
   }
   await audit.log(req, `staff.${a.replace('-', '_')}`, 'user', uid, { username: target.username, role: target.role });

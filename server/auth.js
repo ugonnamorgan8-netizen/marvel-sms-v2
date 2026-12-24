@@ -43,7 +43,6 @@ const PERMS = {
   'payments.reconcile':   ['ceo'],
   'bankfeed.import':      ['ceo', 'admin'],
   'bankfeed.setup':       ['ceo'],
-  'messaging.setup':      ['ceo', 'developer'],
   'charges.manage':       ['ceo', 'admin', 'receptionist'],
   'expenses.record':      ['ceo', 'admin', 'receptionist'],
   'expenses.view':        ['ceo', 'admin'],
@@ -103,7 +102,7 @@ async function loadUser(req, _res, next) {
   try {
     const p = jwt.verify(token, SECRET, JWT_OPTS);
     const u = await db.one(
-      `SELECT id, username, role, full_name, phone, email, status, must_change_password, token_version, created_at, notify_whatsapp, notify_sms,
+      `SELECT id, username, role, full_name, phone, email, status, must_change_password, token_version, created_at,
               ${AVATAR_SQL('users')}
          FROM users WHERE id = $1`,
       [p.uid]

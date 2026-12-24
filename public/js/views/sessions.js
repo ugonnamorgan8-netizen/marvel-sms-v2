@@ -13,8 +13,11 @@ export async function list(ctx) {
   const rows = await get('/sessions' + qs(params));
   if (!ctx.isCurrent()) return;
   const student = S.me.role === 'student';
+  // Draw in batches: hundreds of rows at once make low-end phones stall.
+  let lim = 60;
+  const paint = () => {
   const byDay = {};
-  for (const t of rows) (byDay[t.local_time.slice(0, 10)] ||= []).push(t);
+  for (const t of rows.slice(0, lim)) (byDay[t.local_time.slice(0, 10)] = byDay[t.local_time.slice(0, 10)] || []).push(t);
 
   ctx.el.innerHTML = String(html`
     <div class="page-head"><div><h1>Lessons</h1><p>${student ? 'Your driving lessons' : S.me.role === 'instructor' ? 'Your teaching schedule' : 'All scheduled lessons'}</p></div>
@@ -24,9 +27,13 @@ export async function list(ctx) {
     ${rows.length ? Object.entries(byDay).map(([day, list]) => html`
       <div style="margin-bottom:16px"><div class="small muted" style="font-weight:650;margin:0 4px 8px">${day === today ? 'Today' : weekday(day + 'T12:00:00')}</div>
       <div class="card pad0"><div class="list">${list.map((t) => row(t, student))}</div></div></div>`)
-    : html`<div class="card">${empty(v === 'upcoming' ? 'No upcoming lessons' : 'Nothing here', v === 'upcoming' && can('sessions.schedule') ? 'Schedule one with the button above.' : '', 'calendar')}</div>`}`);
+    : html`<div class="card">${empty(v === 'upcoming' ? 'No upcoming lessons' : 'Nothing here', v === 'upcoming' && can('sessions.schedule') ? 'Schedule one with the button above.' : '', 'calendar')}</div>`}
+    ${rows.length > lim ? html`<div style="text-align:center;margin:4px 0 16px"><button class="btn" data-act="more">Show more (${rows.length - lim} more)</button></div>` : ''}`);
+  };
+  paint();
 
   acts(ctx.el, {
+    more: () => { lim += 120; paint(); },
     new: async () => { if (await scheduleLesson()) ctx.reload(); },
     complete: async (t) => { if (await completeLesson(+t.dataset.id)) ctx.reload(); },
     confirm: async (t) => { if (await confirmLesson(+t.dataset.id)) ctx.reload(); },

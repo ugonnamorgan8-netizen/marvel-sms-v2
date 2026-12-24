@@ -403,6 +403,8 @@ CREATE TABLE IF NOT EXISTS bank_alerts (
 CREATE INDEX IF NOT EXISTS bank_alerts_status_idx ON bank_alerts (status, received_at DESC);
 CREATE INDEX IF NOT EXISTS bank_alerts_amount_idx ON bank_alerts (amount) WHERE status = 'unmatched';
 -- WhatsApp / SMS delivery queue (one row per recipient per channel). Provider keys are env vars, never stored here.
+-- WhatsApp/SMS notifications were retired (v3.4). These objects are kept, unused, so existing data stays intact;
+-- the daily job still blanks old message text for privacy.
 ALTER TABLE users ADD COLUMN IF NOT EXISTS notify_whatsapp boolean NOT NULL DEFAULT true;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS notify_sms boolean NOT NULL DEFAULT true;
 CREATE TABLE IF NOT EXISTS outbound_messages (

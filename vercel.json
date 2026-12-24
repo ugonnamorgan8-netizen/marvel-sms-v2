@@ -8,7 +8,8 @@
   "functions": {
     "api/index.js": {
       "maxDuration": 60,
-      "includeFiles": "{server/**,public/fonts/**,public/icons/**,public/certificates/**}"
+      "includeFiles": "{server/**,public/fonts/**,public/icons/**,public/certificates/**}",
+      "excludeFiles": "{public/js/**,public/css/**,public/*.html,public/sw.js,_legacy/**,scripts/**}"
     }
   },
   "rewrites": [

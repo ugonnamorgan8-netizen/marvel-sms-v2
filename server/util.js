@@ -42,6 +42,12 @@ function phone(v, name = 'Phone', { required = false } = {}) {
   if (!/^(\+?234|0)[789][01]\d{8}$/.test(d) && !/^\+[1-9]\d{7,14}$/.test(d)) throw bad(`${name} doesn't look like a phone number. Use a format like 08031234567.`);
   return s;
 }
+function email(v, name = 'Email', { required = false } = {}) {
+  const s = str(v, name, { required, max: 120 });
+  if (!s) return s;
+  if (!/^[^\s@<>()",;:]+@[^\s@<>()",;:]+\.[A-Za-z]{2,}$/.test(s)) throw bad(`${name} doesn't look like an email address`);
+  return s;
+}
 function money(v, name, opts = {}) {
   const n = num(v, name, { min: 0.01, max: 100_000_000, ...opts });
   return n === null ? null : Math.round(n * 100) / 100;
@@ -82,4 +88,4 @@ function tempPassword() {
   return `${pick()}-${pick()}-${tail}${c.randomInt(10, 100)}`;
 }
 
-module.exports = { HttpError, bad, forbidden, notFound, h, str, num, phone, money, oneOf, date, id, ipOf, tempPassword };
+module.exports = { HttpError, bad, forbidden, notFound, h, str, num, phone, email, money, oneOf, date, id, ipOf, tempPassword };

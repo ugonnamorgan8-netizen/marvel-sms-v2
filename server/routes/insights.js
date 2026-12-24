@@ -6,7 +6,7 @@ const jobs = require('../jobs');
 const { requirePerm, can, ROLE_LABEL } = require('../auth');
 const { getSettings, setSetting, notify, studentSummaries, progressOf, eligibility } = require('../services');
 const { assertStudentAccess, studentDetail } = require('./people');
-const { h, str, num, money, date, id, bad, forbidden, oneOf } = require('../util');
+const { h, str, num, money, date, id, bad, forbidden, oneOf, email: emailOk } = require('../util');
 
 const TZ = db.TZ;
 const TODAY = `(now() AT TIME ZONE '${TZ}')::date`;
@@ -368,7 +368,7 @@ router.put('/settings/:key', h(async (req, res) => {
   const b = req.body || {};
   let v;
   if (key === 'school') v = { name: str(b.name, 'School name', { required: true, max: 120 }), tagline: str(b.tagline, 'Tagline', { max: 160 }),
-    address: str(b.address, 'Address', { max: 300 }), phone: str(b.phone, 'Phone', { max: 60 }), email: str(b.email, 'Email', { max: 120 }) };
+    address: str(b.address, 'Address', { max: 300 }), phone: str(b.phone, 'Phone', { max: 60 }), email: emailOk(b.email, 'Email') };
   if (key === 'bank') {
     v = { bank_name: str(b.bank_name, 'Bank name', { required: true, max: 80 }), account_name: str(b.account_name, 'Account name', { required: true, max: 120 }),
       account_number: str(b.account_number, 'Account number', { required: true, max: 20 }), instructions: str(b.instructions, 'Instructions', { max: 300 }) };

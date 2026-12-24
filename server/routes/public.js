@@ -7,7 +7,7 @@ const db = require('../db');
 const audit = require('../audit');
 const { requirePerm } = require('../auth');
 const { notify, getSettings } = require('../services');
-const { h, str, id, oneOf, bad, notFound, ipOf } = require('../util');
+const { h, str, id, oneOf, bad, notFound, ipOf, email: emailOk } = require('../util');
 
 const limiter = (name, limit, windowMin, msg) => rateLimit({ windowMs: windowMin * 60_000, limit, standardHeaders: true, legacyHeaders: false, store: store(name), message: { error: msg } });
 const verifyLimiter = limiter('verify', 30, 10, 'Too many verification requests. Please wait a few minutes.');
@@ -44,7 +44,7 @@ pub.post('/public/enquiries', enquiryLimiter, h(async (req, res) => {
   const full_name = str(b.full_name, 'Full name', { required: true, min: 3, max: 120 });
   const phone = str(b.phone, 'Phone', { required: true, max: 30 });
   if (!/^\+?[\d\s()-]{7,20}$/.test(phone)) throw bad('Enter a valid phone number');
-  const email = str(b.email, 'Email', { max: 120 });
+  const email = emailOk(b.email, 'Email');
   if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw bad('Enter a valid email address');
   const course_id = b.course_id ? id(b.course_id, 'Course') : null;
   if (course_id && !(await db.one('SELECT 1 FROM courses WHERE id=$1 AND active', [course_id]))) throw bad('Choose a course from the list');

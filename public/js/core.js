@@ -5,6 +5,8 @@ import { ICONS } from './icons.js';
 class Raw { constructor(s) { this.s = s; } toString() { return this.s; } }
 export const raw = (s) => new Raw(String(s ?? ''));
 const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+// structuredClone is missing before iOS 15.4 / Chrome 98; API data is plain JSON, so a JSON copy is equivalent there.
+export const clone = (v) => (typeof structuredClone === 'function' ? structuredClone(v) : JSON.parse(JSON.stringify(v)));
 export const esc = (v) => String(v).replace(/[&<>"']/g, (c) => ESC[c]);
 function val(v) {
   if (v === null || v === undefined || v === false) return '';
@@ -24,7 +26,7 @@ export function progressStart() {
   if (prog.n++ > 0) return;
   clearTimeout(prog.t);
   prog.t = setTimeout(() => {
-    prog.el ||= Object.assign(document.createElement('div'), { className: 'topprog', innerHTML: '<i></i>' });
+    prog.el = prog.el || Object.assign(document.createElement('div'), { className: 'topprog', innerHTML: '<i></i>' });
     if (!prog.el.isConnected) document.body.append(prog.el);
     prog.el.classList.remove('done'); prog.el.classList.add('on');
     prog.el.firstChild.style.transform = 'scaleX(.08)';
@@ -43,7 +45,7 @@ export function progressDone() {
 // ───── Tiny IndexedDB key/value store (offline outbox + local files) ─────
 const idb = (() => {
   let dbp;
-  const open = () => (dbp ||= new Promise((res, rej) => {
+  const open = () => (dbp = dbp || new Promise((res, rej) => {
     const r = indexedDB.open('marvel', 1);
     r.onupgradeneeded = () => { r.result.createObjectStore('outbox', { keyPath: 'id' }); r.result.createObjectStore('files'); };
     r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
@@ -89,7 +91,7 @@ export async function api(path, { method = 'GET', body, quiet = false, fresh = f
   const isGet = method === 'GET';
   if (isGet && !fresh) {
     const hit = memo.get(path);
-    if (hit && Date.now() - hit.t < TTL) return structuredClone(hit.data);
+    if (hit && Date.now() - hit.t < TTL) return clone(hit.data);
   }
   if (!isGet) headers = { 'Idempotency-Key': uid(), ...headers };
   let res;
@@ -123,7 +125,7 @@ export async function api(path, { method = 'GET', body, quiet = false, fresh = f
     if (res.status === 503) window.dispatchEvent(new CustomEvent('app:maintenance', { detail: err.message }));
     throw err;
   }
-  if (isGet) memo.set(path, { t: Date.now(), data: structuredClone(data) });
+  if (isGet) memo.set(path, { t: Date.now(), data: clone(data) });
   else invalidate();
   return data;
 }
@@ -289,7 +291,7 @@ export function formData(f) {
   for (const el of f.elements) {
     if (!el.name || el.disabled) continue;
     if (el.type === 'checkbox') {
-      if (el.dataset.multi !== undefined) { (out[el.name] ||= []); if (el.checked) out[el.name].push(el.value); }
+      if (el.dataset.multi !== undefined) { (out[el.name] = out[el.name] || []); if (el.checked) out[el.name].push(el.value); }
       else out[el.name] = el.checked;
     } else if (el.type === 'radio') { if (el.checked) out[el.name] = el.value; }
     else out[el.name] = el.value;
@@ -354,8 +356,8 @@ export function modal({ title, body, submit, tone = 'primary', wide = false, onS
       // Keep keyboard focus inside the dialog.
       const f = [...ov.querySelectorAll('button,[href],input:not([type=hidden]),select,textarea,[tabindex]:not([tabindex="-1"])')].filter((x) => !x.disabled && x.offsetParent !== null);
       if (!f.length) return;
-      if (e.shiftKey && document.activeElement === f[0]) { e.preventDefault(); f.at(-1).focus(); }
-      else if (!e.shiftKey && document.activeElement === f.at(-1)) { e.preventDefault(); f[0].focus(); }
+      if (e.shiftKey && document.activeElement === f[0]) { e.preventDefault(); f[f.length - 1].focus(); }
+      else if (!e.shiftKey && document.activeElement === f[f.length - 1]) { e.preventDefault(); f[0].focus(); }
     };
     document.addEventListener('keydown', onKey);
     ov.addEventListener('mousedown', (e) => { if (e.target === ov) close(); });

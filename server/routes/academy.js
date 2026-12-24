@@ -8,6 +8,10 @@ const { h, str, num, oneOf, id, bad, forbidden, notFound } = require('../util');
 const { assertStudentAccess } = require('./people');
 const certs = require('../certs');
 const qparse = require('../qparse');
+const { rateLimit, store } = require('../ratelimit');
+// Reading a PDF is heavy work for the server: a few per person per 10 minutes is plenty.
+const parseLimiter = rateLimit({ windowMs: 10 * 60_000, limit: 20, standardHeaders: true, legacyHeaders: false, store: store('qparse'),
+  keyGenerator: (req) => 'u' + req.user.id, message: { error: 'Too many PDF imports. Please wait a few minutes.' } });
 
 // ═════════════════════════ CBT ═════════════════════════
 function questionFields(b) {
@@ -40,7 +44,7 @@ router.post('/cbt/questions', requirePerm('cbt.manage'), h(async (req, res) => {
 }));
 // Read questions out of an uploaded PDF (question paper, handbook, exported bank). Nothing is saved:
 // the questions come back for review and go in through /cbt/questions/import.
-router.post('/cbt/questions/parse-pdf', requirePerm('cbt.manage'), h(async (req, res) => {
+router.post('/cbt/questions/parse-pdf', requirePerm('cbt.manage'), parseLimiter, h(async (req, res) => {
   const m = /^data:application\/pdf;base64,([A-Za-z0-9+/=\s]+)$/.exec(String(req.body.data || ''));
   if (!m) throw bad('Please choose a PDF file');
   const buf = Buffer.from(m[1], 'base64');

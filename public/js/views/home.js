@@ -1,5 +1,5 @@
 import { html, raw, icon, get, post, naira, num, dateF, dateShort, timeF, ago, badge, flags, ring, progressBar, empty, acts, toast, cap, weekday } from '../core.js';
-import { S, can, go } from '../state.js';
+import { S, can, go, installInfo } from '../state.js';
 
 const greet = () => { const h = +new Date().toLocaleString('en-GB', { hour: 'numeric', hour12: false, timeZone: 'Africa/Lagos' }); return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening'; };
 const first = (n) => String(n || '').split(' ')[0];
@@ -12,10 +12,20 @@ export async function home(ctx) {
 }
 
 function installCard() {
-  if (!S.installEvt || matchMedia('(display-mode: standalone)').matches) return '';
+  const inst = installInfo();
+  if (inst.standalone) return '';
+  if (inst.ios && !S.installEvt) {
+    if (localStorage.getItem('iosInstallHidden')) return '';
+    return html`<div class="card"><div class="row between" style="align-items:flex-start"><div class="row" style="align-items:flex-start">${icon('install')}<div><b>Install the app on your ${inst.ipad ? 'iPad' : 'iPhone'}</b>
+      ${inst.inApp ? html`<div class="small muted">Open this page in <b>Safari</b> first (tap ••• or the compass icon and choose <b>Open in Safari</b>), then add it to your Home Screen.</div>`
+        : html`<ol class="small muted" style="margin:6px 0 0;padding-left:18px;line-height:1.7"><li>Tap the <b>Share</b> button ${icon('share', 'sm')} in the browser bar (on newer iOS, tap <b>•••</b> first)</li><li>Scroll down and tap <b>Add to Home Screen</b></li><li>Tap <b>Add</b>. Marvel SMS then opens like a normal app.</li></ol>`}</div></div>
+      <button class="btn xs ghost" data-act="iosHide" aria-label="Hide">${icon('x', 'sm')}</button></div></div>`;
+  }
+  if (!S.installEvt) return '';
   return html`<div class="card row between"><div class="row">${icon('install')}<div><b>Install the app</b><div class="small muted">Add Marvel SMS to your home screen for quick access.</div></div></div><button class="btn sm primary" data-act="install">Install</button></div>`;
 }
 const commonActs = {
+  iosHide: () => { localStorage.setItem('iosInstallHidden', '1'); go('/'); },
   install: async () => { if (!S.installEvt) return; S.installEvt.prompt(); await S.installEvt.userChoice; S.installEvt = null; go('/'); },
   clockin: async () => { await post('/attendance/clock-in'); toast('Clocked in', 'ok'); go('/'); },
   clockout: async () => { await post('/attendance/clock-out'); toast('Clocked out', 'ok'); go('/'); },

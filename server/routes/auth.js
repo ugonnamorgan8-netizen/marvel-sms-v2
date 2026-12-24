@@ -1,22 +1,33 @@
 const router = require('express').Router();
 const bcrypt = require('bcryptjs');
-const { rateLimit, store } = require('../ratelimit');
+const { rateLimit, store, ipKey } = require('../ratelimit');
 const db = require('../db');
 const audit = require('../audit');
 const { issue, clear, permsFor, ROLE_LABEL } = require('../auth');
 const { getSettings, notify } = require('../services');
-const { h, str, bad, HttpError, ipOf, phone: phoneOk } = require('../util');
+const { h, str, bad, HttpError, ipOf, phone: phoneOk, email: emailOk } = require('../util');
 
 // Compared against when the username does not exist, so response time doesn't reveal valid usernames.
 // A fixed hash (same cost, 11) of a random secret nobody knows: computing one at startup cost ~300 ms per cold start.
 const DUMMY_HASH = '$2b$11$s4kNIgez5A0wCm5aT85Vy.KjqH.piZKsZ9.Vqpo1WIlplejBX057a';
 const AVATAR_PRESET = /^preset:[a-z]{2,20}:#[0-9a-f]{6}$/;
 
-const loginLimiter = rateLimit({ windowMs: 15 * 60_000, limit: 30, standardHeaders: true, legacyHeaders: false, store: store('login'),
-  message: { error: 'Too many sign-in attempts. Try again in 15 minutes.' } });
+// Sign-in limits: per address + username (one person's typos never lock out a classroom on a shared mobile address),
+// plus an overall per-address cap against trying many accounts. Each account also locks after 5 wrong passwords.
+// The per-address cap is high because Nigerian mobile networks put thousands of phones behind one address, and a
+// whole class may sign in at once; bcrypt keeps each guess slow and the per-account limits stop targeted guessing.
+const LOGIN_IP_LIMIT = Math.max(50, Number(process.env.LOGIN_IP_LIMIT) || 1500);
+const loginMsg = { error: 'Too many sign-in attempts. Try again in 15 minutes.' };
+const loginLimiter = [
+  rateLimit({ windowMs: 15 * 60_000, limit: LOGIN_IP_LIMIT, standardHeaders: true, legacyHeaders: false, store: store('loginip'), keyGenerator: ipKey, message: loginMsg }),
+  rateLimit({ windowMs: 15 * 60_000, limit: 20, standardHeaders: true, legacyHeaders: false, store: store('login'), message: loginMsg,
+    keyGenerator: (req) => ipKey(req) + '|' + String(req.body?.username || '').trim().toLowerCase().slice(0, 64) }),
+];
 
 function validatePassword(p) {
   if (!p || p.length < 8) throw bad('Password must be at least 8 characters');
+  // bcrypt only uses the first 72 bytes; refuse longer ones so two long passwords can't share a prefix and both work.
+  if (Buffer.byteLength(p, 'utf8') > 72) throw bad('Password is too long (72 characters at most)');
   if (!/[A-Za-z]/.test(p) || !/\d/.test(p)) throw bad('Password must contain letters and numbers');
 }
 
@@ -84,12 +95,10 @@ router.get('/me', h(async (req, res) => {
   }
   res.json({
     user: { id: u.id, username: u.username, role: u.role, role_label: ROLE_LABEL[u.role], full_name: u.full_name,
-      phone: u.phone, email: u.email, avatar: u.avatar, must_change_password: u.must_change_password, student,
-      notify_whatsapp: u.notify_whatsapp !== false, notify_sms: u.notify_sms !== false },
+      phone: u.phone, email: u.email, avatar: u.avatar, must_change_password: u.must_change_password, student },
     perms: permsFor(u.role),
     bank: s.bank,
     auto_confirm: !!s.bank_feed?.enabled,
-    messaging: { enabled: !!s.messaging?.enabled, ...require('../messaging').providers() },
     ...pub,
   });
 }));
@@ -114,7 +123,7 @@ router.post('/change-password', h(async (req, res) => {
 router.put('/profile', h(async (req, res) => {
   if (!req.user) throw new HttpError(401, 'Please sign in');
   const phone = phoneOk(req.body.phone, 'Phone');
-  const email = str(req.body.email, 'Email', { max: 120 });
+  const email = emailOk(req.body.email, 'Email');
   await db.query('UPDATE users SET phone = $2, email = $3 WHERE id = $1', [req.user.id, phone, email]);
   await audit.log(req, 'user.profile_updated', 'user', req.user.id, { phone, email });
   res.json({ ok: true });

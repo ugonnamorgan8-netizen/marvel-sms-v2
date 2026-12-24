@@ -3,7 +3,7 @@
 // counters would let an attacker spread a brute-force attack across instances. There, counters live in Postgres.
 //   RATE_LIMIT_STORE=postgres  → force the database store (automatic on Vercel)
 //   RATE_LIMIT_STORE=memory    → force memory
-const { rateLimit } = require('express-rate-limit');
+const { rateLimit, ipKeyGenerator } = require('express-rate-limit');
 const db = require('./db');
 
 const usePg = process.env.RATE_LIMIT_STORE ? process.env.RATE_LIMIT_STORE === 'postgres' : !!process.env.VERCEL;
@@ -27,4 +27,9 @@ class PgStore {
 /** A store for one limiter (undefined = express-rate-limit's default memory store). */
 const store = (prefix) => (usePg ? new PgStore(prefix) : undefined);
 
-module.exports = { rateLimit, store, usePg };
+/** Rate-limit key for an address (IPv6 addresses are grouped by /56, so one device can't rotate through its range). */
+const ipKey = (req) => ipKeyGenerator(req.ip || '');
+/** Signed-in users are counted per person: many phones on Nigerian mobile networks share one public address. */
+const userOrIpKey = (req) => (req.user ? 'u' + req.user.id : 'ip:' + ipKey(req));
+
+module.exports = { rateLimit, store, usePg, ipKey, userOrIpKey };
