@@ -44,7 +44,13 @@ router.post('/login', loginLimiter, h(async (req, res) => {
       [u?.id || null, username, reason, ip, ua]);
     throw new HttpError(401, msg);
   };
-  if (!u) { await bcrypt.compare(password, DUMMY_HASH); return fail('unknown_user'); }
+  if (!u) {
+    // A self-registered student whose application the school has not approved yet gets a clear answer (only with the right password).
+    const app = await db.one(`SELECT password_hash FROM enquiries WHERE lower(username) = lower($1) AND status IN ('new','contacted') AND password_hash IS NOT NULL ORDER BY id DESC LIMIT 1`, [username]);
+    if (app && await bcrypt.compare(password, app.password_hash)) return fail('awaiting_approval', 'Your registration is waiting for the school to approve it. You can sign in as soon as it is approved.');
+    if (!app) await bcrypt.compare(password, DUMMY_HASH);
+    return fail('unknown_user');
+  }
   if (u.locked_until && new Date(u.locked_until) > new Date()) {
     return fail('locked', 'Account temporarily locked after failed attempts. Try again later or contact the office.');
   }

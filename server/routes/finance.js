@@ -166,12 +166,21 @@ router.post('/payments/submit', h(async (req, res) => {
     paid_on: date(req.body.paid_on, 'Payment date', { required: true }),
     payer_name: str(req.body.payer_name, 'Name on the transfer', { required: true, max: 120 }),
     bank_reference: str(req.body.bank_reference, 'Transaction reference', { max: 80 }),
+    purpose_kind: oneOf(req.body.purpose_kind || 'training', 'Purpose of payment', ['training', 'license', 'both']), // older app versions sent no purpose
     purpose: str(req.body.purpose, 'Purpose', { max: 120 }),
     proof_id: num(req.body.proof_id, 'Receipt', { required: !feedOn, int: true, min: 1 }),
   };
+  p.purpose = { training: 'Training', license: 'License services', both: 'Training + license services' }[p.purpose_kind] + (p.purpose ? ` — ${p.purpose}` : '');
+  const licenseItem = ((await getSettings()).price_list || []).find((x) => x.kind === 'license');
   if (!p.proof_id && p.method !== 'transfer') throw bad('Attach the POS receipt');
   const row = await db.tx(async (c) => {
     await checkProof(c, p.proof_id, req.user);
+    // Paying for licence services adds the licence fee (from the CEO's price list) to the student's bill once.
+    if (p.purpose_kind !== 'training' && Number(licenseItem?.amount) > 0
+        && !(await c.one(`SELECT 1 FROM charges WHERE student_id=$1 AND kind='license' AND status <> 'void'`, [p.student_id]))) {
+      await c.query(`INSERT INTO charges (student_id, kind, description, amount, created_by, approved_by) VALUES ($1,'license',$2,$3,$1,NULL)`,
+        [p.student_id, licenseItem.description || 'License services', licenseItem.amount]);
+    }
     const flags = await computeFlags(c, p);
     const r = await c.one(
       `INSERT INTO payments (student_id, amount, method, paid_on, payer_name, bank_reference, purpose, proof_id, flags, submitted_by, submitted_via)

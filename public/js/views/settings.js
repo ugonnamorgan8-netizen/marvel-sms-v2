@@ -35,7 +35,7 @@ export async function settings(ctx) {
     courses: () => html`<div class="row between" style="margin-bottom:12px"><p class="small muted">Only the CEO can set fees — staff can't charge more or less than the course price.</p><button class="btn primary sm" data-act="course">${icon('plus')} Course</button></div>
       <div class="card pad0">${table([
         { label: 'Course', primary: true, render: (c) => html`<div><b>${c.name}</b><div class="tiny muted">${c.description || ''}</div></div>` },
-        { label: 'Fee', cls: 'num', render: (c) => naira(c.fee) }, { label: 'Lessons', key: 'sessions_required' }, { label: 'Duration', render: (c) => `${c.duration_days} days` },
+        { label: 'Fee', cls: 'num', render: (c) => naira(c.fee) }, { label: 'Lessons', key: 'sessions_required' }, { label: 'Duration', render: (c) => `${c.duration_days} days` }, { label: 'Transmission', render: (c) => (c.transmission_mode === 'both' ? 'Automatic + manual' : 'Student chooses') },
         { label: 'Students', key: 'students' }, { label: 'Status', render: (c) => badge(c.active ? 'active' : 'retired', c.active ? 'Active' : 'Hidden') },
       ], courses, { onRow: 'course' })}</div>`,
     prices: () => html`<form class="card form" data-form="prices" style="max-width:720px"><p class="small muted">Standard extra charges staff can add with one tap (licence, permit, test fees…). Set 0 to hide.</p>
@@ -98,7 +98,8 @@ export async function settings(ctx) {
         title: c.id ? 'Edit course' : 'New course', submit: 'Save',
         body: html`<div class="form">${field('Name', 'name', { required: true, value: c.name })}${field('Description', 'description', { value: c.description })}
           <div class="two">${field('Fee (₦)', 'fee', { type: 'number', required: true, min: 0, value: c.fee })}${field('Lessons required', 'sessions_required', { type: 'number', required: true, min: 1, value: c.sessions_required })}</div>
-          ${field('Duration (days)', 'duration_days', { type: 'number', required: true, min: 1, value: c.duration_days, hint: 'Used for the training countdown.' })}
+          <div class="two">${field('Duration (days)', 'duration_days', { type: 'number', required: true, min: 1, value: c.duration_days, hint: 'Used for the training countdown.' })}
+          ${field('Transmission', 'transmission_mode', { type: 'select', value: c.transmission_mode || 'choose', options: [['both', 'Includes automatic and manual'], ['choose', 'Student chooses automatic or manual']] })}</div>
           ${field('Available for new students', 'active', { type: 'checkbox', value: c.active })}
           ${c.id ? html`<p class="small muted">Changing the fee affects new enrolments only.</p>` : ''}</div>`,
         onSubmit: async (d, _f, close) => { c.id ? await put(`/courses/${c.id}`, d) : await post('/courses', d); close(true); },

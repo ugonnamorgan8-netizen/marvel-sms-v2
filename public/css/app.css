@@ -660,3 +660,10 @@ body.is-offline .sidebar { top: 28px; }
 .tour-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 @media (prefers-reduced-motion: reduce) { .tour, .tour-spot, .tour-pop { animation: none; transition: none; } }
 .linkbtn { background: none; border: 0; padding: 4px 2px; font: inherit; color: var(--brand); cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+.app-banner { align-items: center; text-decoration: none; margin-bottom: 14px; background: var(--brand-soft); color: var(--brand-ink, var(--brand)); border: 1px solid var(--brand); animation: fade .25s; }
+.app-banner b { color: var(--text); }
+.app-banner .small { color: var(--muted); }
+.app-banner:hover { filter: brightness(1.05); }
+/* Self-registration form */
+.form-sec { margin: 6px 0 -2px; font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.course-pick { display: grid; gap: 8px; }

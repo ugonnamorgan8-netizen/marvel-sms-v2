@@ -32,7 +32,7 @@ const ROUTES = [
   ['/certificates', V('certificates', 'list'), 'Certificates', 'certificates.manage'],
   ['/my-certificate', V('mycert', 'mycert'), 'My certificate', null, ['student']],
   ['/certificates/design', V('designer', 'designer'), 'Certificate design', 'certificates.design'],
-  ['/enquiries', V('enquiries', 'enquiries'), 'Enquiries', 'enquiries.manage'],
+  ['/enquiries', V('enquiries', 'enquiries'), 'Registrations', 'enquiries.manage'],
   ['/inbox', V('inbox', 'inbox'), 'Notifications'],
   ['/reports', V('reports', 'reports'), 'Reports'],
   ['/approvals', V('oversight', 'approvals'), 'Approvals'],
@@ -67,7 +67,7 @@ function navItems() {
     { path: '/payments', label: 'Payments', icon: 'wallet', show: can('payments.view') },
     { path: '/expenses', label: 'Expenses', icon: 'receipt', show: can('expenses.record') },
     { path: '/cbt', label: r === 'student' ? 'CBT Exams' : 'CBT', icon: 'exam', show: r === 'student' || can('cbt.manage') },
-    { path: '/enquiries', label: 'Enquiries', icon: 'inbox', show: can('enquiries.manage') },
+    { path: '/enquiries', label: 'Registrations', icon: 'inbox', show: can('enquiries.manage') },
     { path: '/my-certificate', label: 'My certificate', icon: 'award', show: r === 'student' },
     { path: '/certificates', label: 'Certificates', icon: 'award', show: can('certificates.manage') },
     { path: '/certificates/design', label: 'Certificate design', icon: 'palette', show: can('certificates.design') && !can('certificates.manage') },
@@ -269,6 +269,7 @@ function saveMe() {
 }
 export async function boot() {
   tourChecked = false;
+  lastPulse = null;
   // Public pages (no sign-in): certificate verification from the QR code.
   const vm = /^\/verify(?:\/([^/]+))?\/?$/.exec(location.pathname);
   if (vm) return verifyView(app, vm[1] ? decodeURIComponent(vm[1]) : '');
@@ -310,18 +311,42 @@ export async function logout() {
   boot();
 }
 
-let pollTimer;
+// Live updates. Staff screens ask "anything new?" every few seconds while the app is open and in use, so new
+// applications, approvals and alerts show within seconds; students check every minute. Idle or hidden tabs back off
+// (saves data on 2G and lets the database sleep), and a phone push makes any open screen check at once.
+const FAST_MS = 3000, SLOW_MS = 60_000, IDLE_MS = 10 * 60_000;
+let pollTimer, lastPulse = null, lastActive = Date.now(), polling = false;
+const markActive = () => { const wasIdle = Date.now() - lastActive > IDLE_MS; lastActive = Date.now(); if (wasIdle) poll(); };
+['pointerdown', 'keydown', 'touchstart', 'wheel'].forEach((ev) => addEventListener(ev, markActive, { passive: true, capture: true }));
+const LIVE_PAGES = /^\/(|enquiries|approvals|inbox|oversight|payments|students)$/;
+/** Redraw the current page with fresh data, unless that would disturb someone mid-task. */
+function liveRefresh() {
+  invalidate();
+  const { path } = currentPath();
+  const busy = document.querySelector('.overlay, .tour') || document.activeElement?.closest?.('#view input, #view textarea, #view select');
+  if (LIVE_PAGES.test(path) && !busy) route();
+}
 async function poll() {
   clearTimeout(pollTimer);
   if (!S.me) return;
-  if (document.visibilityState === 'visible' && navigator.onLine) {
+  if (document.visibilityState === 'visible' && navigator.onLine && !polling) {
+    polling = true;
     try {
-      S.unread = (await get('/notifications/unread-count', { fresh: true })).n;
-      if (can('approvals.decide')) S.approvals = (await get('/approvals?status=pending', { fresh: true })).length;
+      const p = await get('/pulse', { fresh: true });
+      const prev = lastPulse;
+      lastPulse = p;
+      S.unread = p.unread;
+      if (p.approvals != null) S.approvals = p.approvals;
       updateBadges();
-    } catch { /* ignore */ }
+      if (prev && (p.latest !== prev.latest || p.approvals !== prev.approvals || p.enquiries !== prev.enquiries)) {
+        if (p.latest > prev.latest && p.latest_title) toast(p.latest_title);
+        liveRefresh();
+      }
+    } catch { /* offline or signed out: try again later */ }
+    polling = false;
   }
-  pollTimer = setTimeout(poll, 120_000);
+  const fast = S.me && S.me.role !== 'student' && Date.now() - lastActive < IDLE_MS;
+  pollTimer = setTimeout(poll, fast ? FAST_MS : SLOW_MS);
 }
 export const refreshBadges = poll;
 
@@ -350,6 +375,7 @@ if ('serviceWorker' in navigator) {
   navigator.serviceWorker.addEventListener('message', (e) => {
     const u = e.data?.type === 'open' && typeof e.data.url === 'string' ? new URL(e.data.url) : null;
     if (u && u.origin === location.origin && u.hash.startsWith('#/')) location.hash = u.hash.slice(1);
+    if (e.data?.type === 'pulse') poll(); // a push just arrived: check for news now
   });
   // A new deploy installs a new service worker. When it takes over, switch this tab to the new code: at once if the
   // tab is in the background, otherwise on the next page change so nobody loses what they are typing.

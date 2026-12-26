@@ -16,13 +16,14 @@ function courseFields(b) {
     fee: money(b.fee, 'Fee', { required: true, min: 0 }),
     sessions_required: num(b.sessions_required, 'Lessons required', { required: true, int: true, min: 1, max: 200 }),
     duration_days: num(b.duration_days, 'Duration (days)', { required: true, int: true, min: 1, max: 730 }),
+    transmission_mode: oneOf(b.transmission_mode || 'choose', 'Transmission', ['both', 'choose']),
     active: b.active !== false,
   };
 }
 router.post('/courses', requirePerm('settings.business'), h(async (req, res) => {
   const f = courseFields(req.body);
-  const r = await db.one(`INSERT INTO courses (name, description, fee, sessions_required, duration_days, active) VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`,
-    [f.name, f.description, f.fee, f.sessions_required, f.duration_days, f.active]);
+  const r = await db.one(`INSERT INTO courses (name, description, fee, sessions_required, duration_days, active, transmission_mode) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
+    [f.name, f.description, f.fee, f.sessions_required, f.duration_days, f.active, f.transmission_mode]);
   await audit.log(req, 'course.created', 'course', r.id, f);
   res.status(201).json(r);
 }));
@@ -31,8 +32,8 @@ router.put('/courses/:id', requirePerm('settings.business'), h(async (req, res) 
   const f = courseFields(req.body);
   const before = await db.one('SELECT * FROM courses WHERE id=$1', [cid]);
   if (!before) throw notFound('Course');
-  await db.query(`UPDATE courses SET name=$2, description=$3, fee=$4, sessions_required=$5, duration_days=$6, active=$7 WHERE id=$1`,
-    [cid, f.name, f.description, f.fee, f.sessions_required, f.duration_days, f.active]);
+  await db.query(`UPDATE courses SET name=$2, description=$3, fee=$4, sessions_required=$5, duration_days=$6, active=$7, transmission_mode=$8 WHERE id=$1`,
+    [cid, f.name, f.description, f.fee, f.sessions_required, f.duration_days, f.active, f.transmission_mode]);
   await audit.log(req, 'course.updated', 'course', cid, { before, after: f });
   res.json({ ok: true });
 }));

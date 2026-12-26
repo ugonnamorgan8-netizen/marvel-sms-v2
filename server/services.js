@@ -80,7 +80,7 @@ async function studentSummaries(whereSql = 'TRUE', params = []) {
             CASE WHEN u.avatar_upload_id IS NOT NULL THEN 'up:' || u.avatar_upload_id ELSE u.avatar_preset END AS avatar,
             sp.student_code, sp.certificate_name, sp.training_status, sp.start_date, sp.expected_end_date,
             sp.instructor_id, sp.course_id, sp.license_class, sp.dssp_ref, sp.gender, sp.dob, sp.address,
-            sp.next_of_kin, sp.next_of_kin_phone, sp.notes,
+            sp.next_of_kin, sp.next_of_kin_phone, sp.notes, sp.transmission, c.transmission_mode,
             c.name AS course_name, c.sessions_required, c.fee AS course_fee,
             i.full_name AS instructor_name,
             b.total_charged, b.total_paid, b.balance,

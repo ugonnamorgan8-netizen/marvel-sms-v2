@@ -68,7 +68,7 @@ export function loginView(app, { school, maintenance, onDone }) {
           <button class="btn primary lg block morph in" type="submit"><span class="lbl">Sign in</span>${icon('arrowright')}</button>
         </form>
         <div class="login-alt in">
-          <button type="button" class="btn block" data-apply>${icon('userplus')} New student? Apply to enrol</button>
+          <button type="button" class="btn block" data-apply>${icon('userplus')} New student? Register here</button>
           <a class="small" href="/verify">${icon('badgecheck', 'sm')} Verify a certificate</a>
         </div>
         <p class="tiny muted in" style="text-align:center">Accounts are created by the school office. <button type="button" class="linkbtn" data-forgot>Forgot your password?</button></p>
@@ -184,27 +184,56 @@ export function resetView(app, token) {
   });
 }
 
-/** Public "Apply to enrol" form: creates an enquiry for the office (no account is created). */
+/**
+ * Public self-registration: the student fills in the full registration form and chooses their own sign-in.
+ * The office then only assigns an instructor and approves; nothing is typed in twice.
+ */
 export async function applyForm(school) {
   let info = { courses: [] };
-  try { info = await get('/public/info'); } catch { /* offline: the form still works without the list */ }
+  try { info = await get('/public/info'); } catch { /* offline: the form explains it needs a connection */ }
   const opened = Date.now();
+  const courses = info.courses || [];
+  const tmode = (cid) => courses.find((c) => String(c.id) === String(cid))?.transmission_mode;
   return modal({
-    title: 'Apply to enrol', submit: 'Send application',
+    title: 'Register as a student', submit: 'Submit registration', wide: true,
     body: html`<div class="form">
-      <p class="small muted">Tell us a little about yourself and ${school?.name || 'the school'} will call you to complete registration.</p>
-      ${field('Full name', 'full_name', { required: true, attrs: 'autocomplete="name" minlength="3"' })}
+      <p class="small muted">Fill in your details once. ${school?.name || 'The school'} will assign your instructor and approve your registration, then you can sign in with the username and password you choose here.</p>
+      <h4 class="form-sec">Course</h4>
+      ${courses.length ? html`<div class="course-pick">${courses.map((c, i) => html`<label class="pickrow"><input type="radio" name="course_id" value="${c.id}" required ${i === 0 ? 'checked' : ''}>
+        <span class="grow"><b>${c.name}</b> · ${naira(c.fee)}<div class="tiny muted">${c.transmission_mode === 'both' ? 'Automatic and manual transmission included' : 'You choose automatic or manual'}</div></span></label>`)}</div>`
+        : html`<div class="callout warn small">${icon('alert')}<div>Courses could not be loaded. Check your connection and open this form again.</div></div>`}
+      <div id="tx-wrap">${field('Transmission', 'transmission', { type: 'select', options: [['', 'Choose…'], ['automatic', 'Automatic'], ['manual', 'Manual']] })}</div>
+      <h4 class="form-sec">Your details</h4>
+      <div class="two">${field('Full name', 'full_name', { required: true, attrs: 'autocomplete="name" minlength="3"' })}
+      ${field('Name on certificate', 'certificate_name', { hint: 'Exactly as it should be printed. Leave empty to use your full name.' })}</div>
       <div class="two">${field('Phone number', 'phone', { type: 'tel', required: true, placeholder: '080…', attrs: 'autocomplete="tel" inputmode="tel"' })}
       ${field('Email (optional)', 'email', { type: 'email', attrs: 'autocomplete="email"' })}</div>
-      ${info.courses.length ? field('Course', 'course_id', { type: 'select', options: [['', 'Not sure yet'], ...info.courses.map((c) => [c.id, `${c.name} (${naira(c.fee)})`])] }) : ''}
+      <div class="two">${field('Gender', 'gender', { type: 'select', required: true, options: [['', 'Select'], ['male', 'Male'], ['female', 'Female']] })}
+      ${field('Date of birth', 'dob', { type: 'date', required: true })}</div>
+      ${field('Home address', 'address', { required: true, attrs: 'autocomplete="street-address"' })}
+      <div class="two">${field('Next of kin', 'next_of_kin', { required: true })}${field('Next of kin phone', 'next_of_kin_phone', { type: 'tel', required: true, attrs: 'inputmode="tel"' })}</div>
       ${field('Best time for lessons', 'preferred', { type: 'select', options: [['any', 'Any time'], ['morning', 'Mornings'], ['afternoon', 'Afternoons'], ['weekend', 'Weekends']] })}
+      <h4 class="form-sec">Your sign-in</h4>
+      <div class="two">${field('Choose a username', 'username', { required: true, placeholder: 'e.g. adaeze.o', attrs: 'autocomplete="username" autocapitalize="none" minlength="3" maxlength="40" pattern="[A-Za-z0-9._\\-]+"', hint: 'Letters, numbers, dot, dash or underscore.' })}
+      ${field('Choose a password', 'password', { type: 'password', required: true, attrs: 'autocomplete="new-password" minlength="8"', hint: 'At least 8 characters, with letters and numbers.' })}</div>
       ${field('Anything else? (optional)', 'message', { type: 'textarea', rows: 2 })}
       <label class="hp" aria-hidden="true">Website<input name="website" tabindex="-1" autocomplete="off"></label>
     </div>`,
+    onOpen: (ov) => {
+      const wrap = ov.querySelector('#tx-wrap');
+      const sel = wrap.querySelector('select');
+      const sync = () => {
+        const cid = ov.querySelector('input[name="course_id"]:checked')?.value;
+        const choose = tmode(cid) === 'choose';
+        wrap.hidden = !choose; sel.required = choose; if (!choose) sel.value = '';
+      };
+      ov.querySelectorAll('input[name="course_id"]').forEach((r) => r.addEventListener('change', sync));
+      sync();
+    },
     onSubmit: async (d, _f, close) => {
       await post('/public/enquiries', { ...d, elapsed_ms: Date.now() - opened }, { noQueue: true });
       close(true);
-      toast('Application sent! The school will call you shortly.', 'ok');
+      toast('Registration sent! You can sign in once the school approves it.', 'ok');
     },
   });
 }

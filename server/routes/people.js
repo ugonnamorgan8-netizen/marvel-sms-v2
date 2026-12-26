@@ -3,7 +3,7 @@ const bcrypt = require('bcryptjs');
 const db = require('../db');
 const audit = require('../audit');
 const { requirePerm, can, MANAGEABLE, ROLE_LABEL } = require('../auth');
-const { notify, studentSummaries, progressOf, eligibility } = require('../services');
+const { notify, studentSummaries, progressOf, eligibility, getSettings } = require('../services');
 const { h, str, num, date, id, oneOf, bad, forbidden, notFound, tempPassword, ipOf, phone: phoneOk, email: emailOk } = require('../util');
 
 // ───────────────────────── Students ─────────────────────────
@@ -61,7 +61,10 @@ async function studentDetail(sid) {
 
 router.get('/students/me', h(async (req, res) => {
   if (req.user.role !== 'student') throw forbidden();
-  res.json(await studentDetail(req.user.id));
+  const d = await studentDetail(req.user.id);
+  const prices = (await getSettings()).price_list || [];
+  d.license_fee = Number(prices.find((p) => p.kind === 'license')?.amount || 0);
+  res.json(d);
 }));
 
 router.get('/students/:id', h(async (req, res) => {
@@ -86,6 +89,7 @@ function studentFields(b) {
     instructor_id: num(b.instructor_id, 'Instructor', { int: true, min: 1 }),
     course_id: num(b.course_id, 'Course', { int: true, min: 1 }),
     start_date: date(b.start_date, 'Start date'),
+    transmission: oneOf(b.transmission, 'Transmission', ['manual', 'automatic', 'both']),
     notes: str(b.notes, 'Notes', { max: 1000 }),
   };
 }
@@ -96,37 +100,54 @@ async function checkInstructor(c, iid) {
   if (!i) throw bad('Selected instructor is not an active instructor');
 }
 
+/** A course with transmission_mode 'both' covers both; otherwise the student must pick automatic or manual. */
+function transmissionFor(course, chosen) {
+  if (course.transmission_mode === 'both') return 'both';
+  if (!['manual', 'automatic'].includes(chosen)) throw bad(`Choose automatic or manual transmission for ${course.name}`);
+  return chosen;
+}
+
+/**
+ * Creates the student account, profile and course charge inside transaction c.
+ * Used by the office ("Register student") and by approving an online self-registration.
+ */
+async function createStudent(c, req, f, { hash, username } = {}) {
+  if (!f.course_id) throw bad('Course is required');
+  const course = await c.one('SELECT * FROM courses WHERE id = $1 AND active', [f.course_id]);
+  if (!course) throw bad('Course not found or inactive');
+  const transmission = transmissionFor(course, f.transmission);
+  await checkInstructor(c, f.instructor_id);
+  const seq = (await c.one(`SELECT nextval('student_code_seq') AS n`)).n;
+  const year = new Date().getFullYear().toString().slice(2);
+  const code = `MDS${year}-${String(seq).padStart(4, '0')}`;
+  const login = username || code;
+  if (username && await c.one('SELECT 1 FROM users WHERE lower(username) = lower($1)', [username])) throw bad(`The username "${username}" is already taken`);
+  const u = await c.one(
+    `INSERT INTO users (username, password_hash, role, full_name, phone, email, created_by, must_change_password)
+     VALUES ($1,$2,'student',$3,$4,$5,$6,$7) RETURNING id`,
+    [login, hash, f.full_name, f.phone, f.email, req.user.id, !username]); // a self-registered student chose their own password
+  const start = f.start_date || new Date().toISOString().slice(0, 10);
+  await c.query(
+    `INSERT INTO student_profiles (user_id, student_code, certificate_name, gender, dob, address, next_of_kin,
+       next_of_kin_phone, license_class, dssp_ref, course_id, instructor_id, start_date, expected_end_date, notes, transmission)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::date,$13::date + $14::int,$15,$16)`,
+    [u.id, code, f.certificate_name || f.full_name, f.gender, f.dob, f.address, f.next_of_kin, f.next_of_kin_phone,
+     f.license_class, f.dssp_ref, f.course_id, f.instructor_id, start, course.duration_days, f.notes, transmission]);
+  await c.query(
+    `INSERT INTO charges (student_id, kind, description, amount, created_by, approved_by)
+     VALUES ($1,'course',$2,$3,$4,$4)`, [u.id, `${course.name} — course fee`, course.fee, req.user.id]);
+  await audit.log(req, 'student.created', 'student', u.id, { code, full_name: f.full_name, course: course.name, fee: course.fee, transmission }, c);
+  await notify({ user: u.id }, { title: 'Welcome to Marvel Driving School', body: `Your student ID is ${code}. Track your lessons, payments and exams here.`, kind: 'info', link: '#/' }, c);
+  if (f.instructor_id) await notify({ user: f.instructor_id }, { title: 'New student assigned', body: `${f.full_name} (${code}) has been assigned to you.`, kind: 'info', link: `#/students/${u.id}` }, c);
+  return { id: u.id, username: login, student_code: code };
+}
+
 router.post('/students', requirePerm('students.manage'), h(async (req, res) => {
   const f = studentFields(req.body);
   if (!f.course_id) throw bad('Course is required');
   const pw = tempPassword();
   const hash = await bcrypt.hash(pw, 11);
-  const out = await db.tx(async (c) => {
-    const course = await c.one('SELECT * FROM courses WHERE id = $1 AND active', [f.course_id]);
-    if (!course) throw bad('Course not found or inactive');
-    await checkInstructor(c, f.instructor_id);
-    const seq = (await c.one(`SELECT nextval('student_code_seq') AS n`)).n;
-    const year = new Date().getFullYear().toString().slice(2);
-    const code = `MDS${year}-${String(seq).padStart(4, '0')}`;
-    const u = await c.one(
-      `INSERT INTO users (username, password_hash, role, full_name, phone, email, created_by)
-       VALUES ($1,$2,'student',$3,$4,$5,$6) RETURNING id`,
-      [code, hash, f.full_name, f.phone, f.email, req.user.id]);
-    const start = f.start_date || new Date().toISOString().slice(0, 10);
-    await c.query(
-      `INSERT INTO student_profiles (user_id, student_code, certificate_name, gender, dob, address, next_of_kin,
-         next_of_kin_phone, license_class, dssp_ref, course_id, instructor_id, start_date, expected_end_date, notes)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::date,$13::date + $14::int,$15)`,
-      [u.id, code, f.certificate_name || f.full_name, f.gender, f.dob, f.address, f.next_of_kin, f.next_of_kin_phone,
-       f.license_class, f.dssp_ref, f.course_id, f.instructor_id, start, course.duration_days, f.notes]);
-    await c.query(
-      `INSERT INTO charges (student_id, kind, description, amount, created_by, approved_by)
-       VALUES ($1,'course',$2,$3,$4,$4)`, [u.id, `${course.name} — course fee`, course.fee, req.user.id]);
-    await audit.log(req, 'student.created', 'student', u.id, { code, full_name: f.full_name, course: course.name, fee: course.fee }, c);
-    await notify({ user: u.id }, { title: 'Welcome to Marvel Driving School', body: `Your student ID is ${code}. Track your lessons, payments and exams here.`, kind: 'info', link: '#/' }, c);
-    if (f.instructor_id) await notify({ user: f.instructor_id }, { title: 'New student assigned', body: `${f.full_name} (${code}) has been assigned to you.`, kind: 'info', link: `#/students/${u.id}` }, c);
-    return { id: u.id, username: code };
-  });
+  const out = await db.tx((c) => createStudent(c, req, f, { hash }));
   res.status(201).json({ ...out, temp_password: pw });
 }));
 
@@ -139,6 +160,11 @@ router.put('/students/:id', requirePerm('students.manage'), h(async (req, res) =
     await checkInstructor(c, f.instructor_id);
     const courseChanged = f.course_id && f.course_id !== before.course_id;
     if (courseChanged && !['ceo', 'admin'].includes(req.user.role)) throw forbidden('Only an admin or the CEO can change a student\'s course');
+    const newCourse = await c.one('SELECT * FROM courses WHERE id = $1', [f.course_id || before.course_id]);
+    // Older records may have no transmission yet; editing them never fails because of it.
+    const transmission = newCourse?.transmission_mode === 'both' ? 'both'
+      : ['manual', 'automatic'].includes(f.transmission) ? f.transmission : (before.transmission === 'both' ? null : before.transmission);
+    await c.query('UPDATE student_profiles SET transmission=$2 WHERE user_id=$1', [sid, transmission]);
     await c.query('UPDATE users SET full_name=$2, phone=$3, email=$4 WHERE id=$1', [sid, f.full_name, f.phone, f.email]);
     await c.query(
       `UPDATE student_profiles SET certificate_name=$2, gender=$3, dob=$4, address=$5, next_of_kin=$6, next_of_kin_phone=$7,
@@ -325,4 +351,4 @@ router.get('/attendance', requirePerm('attendance.view'), h(async (req, res) => 
       WHERE a.day BETWEEN $1 AND $2 ORDER BY a.day DESC, u.full_name`, [from, to]));
 }));
 
-module.exports = { router, assertStudentAccess, studentDetail };
+module.exports = { router, assertStudentAccess, studentDetail, studentFields, createStudent };

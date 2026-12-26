@@ -9,7 +9,20 @@ export async function home(ctx) {
   if (!ctx.isCurrent()) return;
   ctx.setTitle('Home');
   ({ student, instructor, receptionist, admin, ceo, developer })[d.role](ctx, d);
+  applicationsBanner(ctx, d);
   pushNudge(ctx);
+}
+
+/** New online applications waiting for the office: shown at the top of the CEO, admin and front-desk dashboards. */
+function applicationsBanner(ctx, d) {
+  const n = d.enquiries_new;
+  const anchor = ctx.el.querySelector('.card, .stat');
+  if (!n || !anchor) return;
+  const a = document.createElement('a');
+  a.className = 'callout app-banner';
+  a.href = '#/enquiries';
+  a.innerHTML = String(html`${icon('userplus')}<div class="grow"><b>${n} new student registration${n === 1 ? "" : "s"} waiting</b><div class="small">Assign an instructor and approve. Tap to review.</div></div>${icon('chevron')}`);
+  (anchor.closest('.grid, .g2, .g3, .g4') || anchor).before(a);
 }
 
 /** One-time card offering phone notifications (only where they can work and the person hasn't decided yet). */

@@ -17,7 +17,10 @@ const bootedAt = Date.now();
 router.get('/dashboard', h(async (req, res) => {
   const u = req.user;
   const fn = { student, instructor, receptionist, admin, ceo, developer }[u.role];
-  res.json(await fn(u));
+  const [out, enq] = await Promise.all([fn(u),
+    can(u, 'enquiries.manage') ? db.one(`SELECT count(*)::int AS n FROM enquiries WHERE status = 'new'`) : null]);
+  if (enq) out.enquiries_new = enq.n; // new online applications waiting for the office
+  res.json(out);
 }));
 
 async function todaysSessions(where = 'TRUE', params = []) {

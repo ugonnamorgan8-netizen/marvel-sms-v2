@@ -7,7 +7,10 @@ const db = require('../db');
 const audit = require('../audit');
 const { requirePerm } = require('../auth');
 const { notify, getSettings } = require('../services');
-const { h, str, id, oneOf, bad, notFound, ipOf, email: emailOk } = require('../util');
+const bcrypt = require('bcryptjs');
+const { h, str, id, oneOf, bad, notFound, ipOf, date, tempPassword, email: emailOk } = require('../util');
+const { studentFields, createStudent } = require('./people');
+const { validatePassword } = require('./auth');
 
 const limiter = (name, limit, windowMin, msg) => rateLimit({ windowMs: windowMin * 60_000, limit, standardHeaders: true, legacyHeaders: false, store: store(name), message: { error: msg } });
 const verifyLimiter = limiter('verify', 30, 10, 'Too many verification requests. Please wait a few minutes.');
@@ -31,7 +34,7 @@ pub.get('/public/verify/:code', verifyLimiter, h(async (req, res) => {
 /** Courses shown on the public application form (name/fee/length only). */
 pub.get('/public/info', h(async (_req, res) => {
   const s = await getSettings();
-  const courses = await db.many(`SELECT id, name, description, fee, sessions_required, duration_days FROM courses WHERE active ORDER BY fee DESC`);
+  const courses = await db.many(`SELECT id, name, description, fee, sessions_required, duration_days, transmission_mode FROM courses WHERE active ORDER BY duration_days DESC, fee DESC`);
   res.json({ school: s.school, courses });
 }));
 
@@ -41,22 +44,33 @@ pub.post('/public/enquiries', enquiryLimiter, h(async (req, res) => {
   if (b.website) return res.status(201).json({ ok: true });
   // Bots submit instantly; people take a few seconds to fill the form.
   if (Number(b.elapsed_ms) > 0 && Number(b.elapsed_ms) < 2500) return res.status(201).json({ ok: true });
-  const full_name = str(b.full_name, 'Full name', { required: true, min: 3, max: 120 });
+  // The applicant fills in the same form the office uses, so nobody has to type it in again.
+  const f = studentFields({ ...b, instructor_id: null, start_date: null, notes: null, license_class: null, dssp_ref: null });
   const phone = str(b.phone, 'Phone', { required: true, max: 30 });
   if (!/^\+?[\d\s()-]{7,20}$/.test(phone)) throw bad('Enter a valid phone number');
-  const email = emailOk(b.email, 'Email');
-  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw bad('Enter a valid email address');
-  const course_id = b.course_id ? id(b.course_id, 'Course') : null;
-  if (course_id && !(await db.one('SELECT 1 FROM courses WHERE id=$1 AND active', [course_id]))) throw bad('Choose a course from the list');
+  if (f.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(f.email)) throw bad('Enter a valid email address');
+  if (!f.course_id) throw bad('Choose a course');
+  const course = await db.one('SELECT * FROM courses WHERE id=$1 AND active', [f.course_id]);
+  if (!course) throw bad('Choose a course from the list');
+  const transmission = course.transmission_mode === 'both' ? 'both' : oneOf(b.transmission, 'Transmission', ['automatic', 'manual'], { required: true });
+  const username = str(b.username, 'Username', { required: true, min: 3, max: 40 }).toLowerCase();
+  if (!/^[a-z0-9._-]+$/.test(username)) throw bad('Username may only contain letters, numbers, dot, dash and underscore');
+  if (/^mds\d/.test(username)) throw bad('Choose a different username');
+  validatePassword(String(b.password || ''));
   const preferred = b.preferred ? oneOf(b.preferred, 'Preferred time', ['morning', 'afternoon', 'weekend', 'any']) : null;
   const message = str(b.message, 'Message', { max: 600 });
   const ip = ipOf(req);
-  const dup = await db.one(`SELECT 1 FROM enquiries WHERE phone=$1 AND created_at > now() - interval '1 day'`, [phone]);
+  const dup = await db.one(`SELECT 1 FROM enquiries WHERE phone=$1 AND status IN ('new','contacted') AND created_at > now() - interval '1 day'`, [phone]);
   if (dup) return res.status(201).json({ ok: true }); // already received today
+  const taken = await db.one(`SELECT 1 FROM users WHERE lower(username)=$1 UNION ALL SELECT 1 FROM enquiries WHERE lower(username)=$1 AND status IN ('new','contacted') LIMIT 1`, [username]);
+  if (taken) throw bad('That username is taken. Please choose another.');
+  const details = { certificate_name: f.certificate_name, gender: f.gender, dob: f.dob, address: f.address, next_of_kin: f.next_of_kin, next_of_kin_phone: f.next_of_kin_phone };
+  const hash = await bcrypt.hash(String(b.password), 11);
   const r = await db.one(
-    `INSERT INTO enquiries (full_name, phone, email, course_id, preferred, message, ip) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
-    [full_name, phone, email, course_id, preferred, message, ip]);
-  await notify({ roles: ['receptionist', 'admin'] }, { title: 'New enrolment enquiry', body: `${full_name} (${phone}) applied online.`, kind: 'info', link: '#/students?tab=enquiries' });
+    `INSERT INTO enquiries (full_name, phone, email, course_id, preferred, message, ip, details, username, password_hash, transmission)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`,
+    [f.full_name, phone, f.email, f.course_id, preferred, message, ip, details, username, hash, transmission]);
+  await notify({ roles: ['ceo', 'admin', 'receptionist'] }, { title: 'New student registration', body: `${f.full_name} registered online for ${course.name}. Assign an instructor and approve.`, kind: 'info', link: '#/enquiries' });
   res.status(201).json({ ok: true, id: r.id });
 }));
 
@@ -64,7 +78,8 @@ pub.post('/public/enquiries', enquiryLimiter, h(async (req, res) => {
 router.get('/enquiries', requirePerm('enquiries.manage'), h(async (req, res) => {
   const status = req.query.status ? oneOf(req.query.status, 'Status', ['new', 'contacted', 'converted', 'closed']) : null;
   res.json(await db.many(
-    `SELECT e.id, e.full_name, e.phone, e.email, e.course_id, co.name AS course_name, e.preferred, e.message, e.status, e.created_at, e.updated_at,
+    `SELECT e.id, e.full_name, e.phone, e.email, e.course_id, co.name AS course_name, co.transmission_mode, e.details, e.username, e.transmission,
+            (e.password_hash IS NOT NULL) AS self_registered, e.preferred, e.message, e.status, e.created_at, e.updated_at,
             e.student_id, u.full_name AS handled_by_name
        FROM enquiries e LEFT JOIN courses co ON co.id = e.course_id LEFT JOIN users u ON u.id = e.handled_by
       WHERE ($1::text IS NULL OR e.status = $1) ORDER BY (e.status = 'new') DESC, e.created_at DESC LIMIT 300`, [status]));
@@ -79,6 +94,30 @@ router.post('/enquiries/:id/status', requirePerm('enquiries.manage'), h(async (r
   if (!r) throw notFound('Enquiry');
   await audit.log(req, `enquiry.${status}`, 'enquiry', eid, { student_id });
   res.json({ ok: true });
+}));
+
+/** Approve an online registration: the account is created from what the student filled in. Staff only add the instructor. */
+router.post('/enquiries/:id/approve', requirePerm('students.manage'), h(async (req, res) => {
+  const eid = id(req.params.id);
+  const b = req.body || {};
+  const out = await db.tx(async (c) => {
+    const e = await c.one(`SELECT * FROM enquiries WHERE id=$1 FOR UPDATE`, [eid]);
+    if (!e) throw notFound('Application');
+    if (!['new', 'contacted'].includes(e.status)) throw bad('This application has already been handled');
+    const f = studentFields({
+      ...(e.details || {}), full_name: e.full_name, phone: e.phone, email: e.email,
+      course_id: b.course_id || e.course_id, transmission: b.transmission || e.transmission,
+      instructor_id: b.instructor_id || null, start_date: b.start_date || null, notes: e.message || null,
+    });
+    if (!f.course_id) throw bad('Choose a course');
+    const pw = e.password_hash ? null : tempPassword(); // older enquiries had no password: issue a temporary one
+    const hash = e.password_hash || await bcrypt.hash(pw, 11);
+    const st = await createStudent(c, req, f, { hash, username: e.password_hash ? e.username : null });
+    await c.query(`UPDATE enquiries SET status='converted', handled_by=$2, student_id=$3, password_hash=NULL, updated_at=now() WHERE id=$1`, [eid, req.user.id, st.id]);
+    await audit.log(req, 'enquiry.approved', 'enquiry', eid, { student_id: st.id }, c);
+    return { ...st, temp_password: pw };
+  });
+  res.status(201).json(out);
 }));
 
 module.exports = { pub, router };

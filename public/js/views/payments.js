@@ -265,6 +265,8 @@ export async function studentPay(ctx) {
   const pendingTotal = pays.filter((p) => p.status === 'pending').reduce((a, p) => a + p.amount, 0);
   const auto = !!S.autoConfirm;
   const code = S.me.student?.student_code || S.me.username;
+  const hasLicense = me.charges.some((c) => c.kind === 'license' && c.status !== 'void');
+  const licFee = Number(me.license_fee || 0);
   ctx.el.innerHTML = String(html`<div class="stack">
     <div class="page-head" style="margin-bottom:0"><div><h1>Payments</h1><p>${auto ? 'Pay into the school account with your Student ID as the narration. It is confirmed automatically.' : 'Pay into the school account, then upload your receipt.'}</p></div></div>
     <div class="grid g3">
@@ -283,11 +285,15 @@ export async function studentPay(ctx) {
     <div class="card"><div class="card-head"><h3>${icon('upload')} ${auto ? 'Forgot the Student ID in the narration?' : "I've made a payment"}</h3></div>
       ${auto ? html`<p class="small muted" style="margin:-4px 0 12px">Tell us about the transfer and it will be matched to you as soon as the bank alert arrives.</p>` : ''}
       <form class="form" data-form="submit">
+        <div class="field"><label>Purpose of payment</label><div class="course-pick" id="purpose">
+          ${[['training', 'Training', 'Your course fee'], ['license', 'License services', licFee ? `Driver's licence processing · ${naira(licFee)}` : "Driver's licence processing"], ['both', 'Both', 'Training and license services']]
+            .map(([v, l, sub], i) => html`<label class="pickrow"><input type="radio" name="purpose_kind" value="${v}" required ${i === 0 ? 'checked' : ''}><span class="grow"><b>${l}</b><div class="tiny muted">${sub}</div></span></label>`)}
+        </div></div>
         <div class="two">${field('Amount paid (₦)', 'amount', { type: 'number', required: true, min: 1, step: '0.01', value: s.balance > 0 ? s.balance : '' })}
         ${field('Date of transfer', 'paid_on', { type: 'date', required: true, value: todayISO(), max: todayISO() })}</div>
         <div class="two">${field('Name on the transfer', 'payer_name', { required: true, value: S.me.full_name })}
         ${field('Transaction reference', 'bank_reference', { placeholder: 'From your bank receipt' })}</div>
-        ${field('Purpose', 'purpose', { placeholder: 'e.g. Course fee (first instalment)' })}
+        ${field('Note (optional)', 'purpose', { placeholder: 'e.g. First instalment' })}
         ${fileField(auto ? 'Receipt / screenshot (optional)' : 'Upload receipt / screenshot', 'proof_id', { required: !auto })}
         <button class="btn primary lg" type="submit">${icon('send')} ${auto ? 'Match my transfer' : 'Submit for confirmation'}</button>
       </form></div>
@@ -302,6 +308,14 @@ export async function studentPay(ctx) {
       ${table([{ label: 'Item', primary: true, key: 'description' }, { label: 'Status', render: (c) => badge(c.status) }, { label: 'Amount', cls: 'num', render: (c) => naira(c.amount) }], me.charges.filter((c) => c.status !== 'void'))}</div>
   </div>`);
   wireUploads(ctx.el);
+  // Suggest the amount for the chosen purpose; the student can still change it.
+  const amt = ctx.el.querySelector('input[name="amount"]');
+  const owed = Math.max(0, s.balance);
+  const extra = hasLicense ? 0 : licFee;
+  ctx.el.querySelectorAll('input[name="purpose_kind"]').forEach((r) => r.addEventListener('change', () => {
+    const v = { training: owed, license: hasLicense ? '' : licFee, both: owed + extra }[r.value];
+    if (amt && v) amt.value = v;
+  }));
   acts(ctx.el, {
     copy: async () => { await navigator.clipboard?.writeText(b.account_number); toast('Account number copied', 'ok'); },
     copycode: async () => { await navigator.clipboard?.writeText(code); toast('Student ID copied', 'ok'); },

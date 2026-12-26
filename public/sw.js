@@ -1,5 +1,5 @@
 // Marvel SMS service worker — offline app shell + last-seen data for read-only offline use.
-const VERSION = 'v3.3.0';
+const VERSION = 'v3.4.0';
 const SHELL = `marvel-shell-${VERSION}`;
 const API = 'marvel-api';
 const ASSETS = [
@@ -32,7 +32,7 @@ self.addEventListener('fetch', (e) => {
 
   // API: network first; keep a copy of safe JSON reads so pages still open offline.
   if (url.pathname.startsWith('/api/')) {
-    const cacheable = !/\.(pdf|csv)$|\/uploads\/|\/backup|\/public\//.test(url.pathname);
+    const cacheable = !/\.(pdf|csv)$|\/uploads\/|\/backup|\/public\/|\/pulse$|\/unread-count$/.test(url.pathname);
     e.respondWith(
       fetch(req)
         .then((res) => {
@@ -76,6 +76,8 @@ self.addEventListener('message', (e) => {
 self.addEventListener('push', (e) => {
   let d = {};
   try { d = e.data ? e.data.json() : {}; } catch { d = { body: e.data && e.data.text() }; }
+  // Any open app window checks for news straight away (dashboards and badges update without waiting).
+  self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((ws) => ws.forEach((w) => w.postMessage({ type: 'pulse' })));
   e.waitUntil(self.registration.showNotification(d.title || 'Marvel SMS', {
     body: d.body || '',
     icon: '/icons/icon-192.png',

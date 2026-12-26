@@ -547,3 +547,29 @@ CREATE TABLE IF NOT EXISTS password_resets (
   created_at  timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS password_resets_user_idx ON password_resets (user_id, created_at DESC);
+
+-- ───── v3.6: self-registration, transmission, two courses ─────
+-- A course either includes both transmissions ('both') or the student picks one ('choose').
+ALTER TABLE courses ADD COLUMN IF NOT EXISTS transmission_mode text NOT NULL DEFAULT 'choose';
+DO $$ BEGIN
+  ALTER TABLE courses ADD CONSTRAINT courses_tmode_chk CHECK (transmission_mode IN ('both','choose'));
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+ALTER TABLE student_profiles ADD COLUMN IF NOT EXISTS transmission text;
+DO $$ BEGIN
+  ALTER TABLE student_profiles ADD CONSTRAINT sp_transmission_chk CHECK (transmission IN ('manual','automatic','both'));
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+-- Applicants fill in the full registration form and choose their own sign-in; staff only assign an instructor and approve.
+ALTER TABLE enquiries ADD COLUMN IF NOT EXISTS details jsonb;
+ALTER TABLE enquiries ADD COLUMN IF NOT EXISTS username text;
+ALTER TABLE enquiries ADD COLUMN IF NOT EXISTS password_hash text;
+ALTER TABLE enquiries ADD COLUMN IF NOT EXISTS transmission text;
+CREATE INDEX IF NOT EXISTS enquiries_username_idx ON enquiries (lower(username)) WHERE status IN ('new','contacted');
+-- The school offers exactly two courses. Runs once: older courses are retired (kept for existing students' records).
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM courses WHERE name = '1 Month Beginner''s') THEN
+    UPDATE courses SET active = false WHERE active;
+    INSERT INTO courses (name, description, fee, sessions_required, duration_days, transmission_mode) VALUES
+      ('1 Month Beginner''s', 'Full course for new drivers. Includes both automatic and manual transmission.', 90000, 20, 30, 'both'),
+      ('2 Weeks Refresher', 'For drivers who need a refresher. Choose automatic or manual transmission.', 50000, 10, 14, 'choose');
+  END IF;
+END $$;

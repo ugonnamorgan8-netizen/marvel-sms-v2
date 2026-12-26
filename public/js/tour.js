@@ -25,7 +25,7 @@ const STEPS = {
     { path: '/students', title: 'Students', text: 'Register new students, update their details and see their progress.' },
     { path: '/payments', title: 'Payments', text: 'Record payments as they come in. Each one is checked and confirmed before it counts.' },
     { path: '/sessions', title: 'Lessons', text: 'Schedule lessons and keep track of what is coming up.' },
-    { path: '/enquiries', title: 'Enquiries', text: 'People who asked about the school online. Follow up and turn them into students.' },
+    { path: '/enquiries', title: 'Registrations', text: 'Students register themselves online. Assign an instructor and approve them here.' },
     { sel: '[data-act=clockin], [data-act=clockout]', title: 'Attendance', text: 'Clock in when you arrive and clock out when you leave.' },
   ],
   admin: [

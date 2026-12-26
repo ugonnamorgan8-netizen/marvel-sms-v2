@@ -426,6 +426,20 @@ router.get('/notifications/unread-count', h(async (req, res) => {
   const u = req.user;
   res.json(await db.one(`SELECT count(*) AS n ${INBOX} AND r.read_at IS NULL`, [req.user.id, req.user.role, u.created_at]));
 }));
+/**
+ * One cheap "anything new?" check that staff screens make every few seconds: unread count, newest notification,
+ * and (for those who act on them) pending approvals and new applications. Any change makes the app refresh at once.
+ */
+router.get('/pulse', h(async (req, res) => {
+  const u = req.user;
+  res.json(await db.one(
+    `SELECT (SELECT count(*) ${INBOX} AND r.read_at IS NULL)::int AS unread,
+            (SELECT coalesce(max(n.id), 0) ${INBOX})::int AS latest,
+            (SELECT n.title ${INBOX} AND r.read_at IS NULL ORDER BY n.id DESC LIMIT 1) AS latest_title,
+            CASE WHEN $4 THEN (SELECT count(*) FROM approvals WHERE status = 'pending')::int END AS approvals,
+            CASE WHEN $5 THEN (SELECT count(*) FROM enquiries WHERE status = 'new')::int END AS enquiries`,
+    [u.id, u.role, u.created_at, can(u, 'approvals.decide'), can(u, 'enquiries.manage')]));
+}));
 router.post('/notifications/read', h(async (req, res) => {
   const ids = req.body.all ? null : (Array.isArray(req.body.ids) ? req.body.ids.map((x) => id(x)) : []);
   if (ids === null) {

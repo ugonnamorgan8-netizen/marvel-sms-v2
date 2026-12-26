@@ -50,6 +50,7 @@ function studentForm(s = {}, { courses, instructors }, isNew) {
     <div class="two">${field('Course', 'course_id', { type: 'select', required: true, value: s.course_id, attrs: canCourse ? '' : 'disabled', options: [['', 'Select course'], ...courses.map((c) => [c.id, `${c.name} — ${naira(c.fee)}`])],
       hint: canCourse ? (isNew ? 'The course fee is billed automatically.' : 'Changing course re-bills the fee and alerts the CEO.') : 'Only an admin or the CEO can change the course.' })}
     ${field('Instructor', 'instructor_id', { type: 'select', value: s.instructor_id, options: [['', 'Assign later'], ...instructors.map((i) => [i.id, `${i.full_name}${i.active_students != null ? ` (${i.active_students} active)` : ''}`])] })}</div>
+    ${field('Transmission', 'transmission', { type: 'select', value: s.transmission, options: [['', 'Set by course'], ['automatic', 'Automatic'], ['manual', 'Manual']], hint: "The 1 Month Beginner's course includes both. For the 2 Weeks Refresher, pick one." })}
     <div class="two">${field('Start date', 'start_date', { type: 'date', value: s.start_date || (isNew ? todayISO() : '') })}
     ${field('Licence class', 'license_class', { value: s.license_class, placeholder: 'e.g. B' })}</div>
     ${field('DSSP / FRSC reference', 'dssp_ref', { value: s.dssp_ref, hint: 'Optional — for Drivers Standardisation (DSSP) records.' })}
@@ -84,7 +85,7 @@ export async function detail(ctx) {
     <div class="card" style="margin-bottom:14px"><div class="row wrap" style="gap:14px">
       ${avatar(s, 'lg')}
       <div class="grow"><h1 style="font-size:21px">${s.full_name}</h1>
-        <div class="row wrap small muted" style="gap:8px;margin-top:4px"><span class="mono">${s.student_code}</span>·<span>${s.course_name || 'No course'}</span>${s.phone ? html`·<a href="tel:${s.phone}">${s.phone}</a>` : ''}</div>
+        <div class="row wrap small muted" style="gap:8px;margin-top:4px"><span class="mono">${s.student_code}</span>·<span>${s.course_name || 'No course'}${s.transmission ? ` (${({ automatic: 'Automatic', manual: 'Manual', both: 'Automatic + manual' })[s.transmission]})` : ''}</span>${s.phone ? html`·<a href="tel:${s.phone}">${s.phone}</a>` : ''}</div>
         <div class="row wrap" style="gap:6px;margin-top:8px">${badge(s.training_status)}${s.status === 'suspended' ? badge('suspended') : ''}${s.certificate_status ? badge(s.certificate_status, 'Certificate ' + s.certificate_status) : ''}<span class="badge">Last seen ${ago(s.last_seen_at)}</span></div></div>
       <div class="row wrap">
         ${manage ? html`<button class="btn sm" data-act="edit">${icon('settings')} Edit</button>` : ''}
