@@ -667,3 +667,11 @@ body.is-offline .sidebar { top: 28px; }
 /* Self-registration form */
 .form-sec { margin: 6px 0 -2px; font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
 .course-pick { display: grid; gap: 8px; }
+/* Licence details */
+.lic-sec { display: grid; gap: 12px; }
+.lic-details { margin-top: 8px; }
+.lic-details summary { cursor: pointer; padding: 6px 0; }
+.lic-details .kv { margin-top: 8px; }
+.passport { width: 110px; height: 140px; object-fit: cover; border-radius: 10px; border: 1px solid var(--line); display: block; }
+.passport.empty { display: flex; align-items: center; justify-content: center; text-align: center; padding: 10px; background: var(--card2, rgba(255,255,255,.03)); }
+label.loading { opacity: .6; pointer-events: none; }

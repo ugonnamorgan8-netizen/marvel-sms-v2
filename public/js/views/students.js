@@ -1,4 +1,5 @@
 import { html, raw, icon, get, post, put, qs, naira, dateF, dateShort, timeF, ago, badge, flags, table, field, modal, acts, forms, toast, progressBar, empty, initials, cap, todayISO, askReason, showCredentials, confirmBox, openDoc, stars, avatar } from '../core.js';
+import { licenceSection, licenceView } from '../licence.js';
 import { S, can, go } from '../state.js';
 
 const STATUSES = [['', 'All'], ['enrolled', 'Enrolled'], ['in_training', 'In training'], ['completed', 'Completed'], ['certified', 'Certified'], ['withdrawn', 'Withdrawn']];
@@ -39,13 +40,9 @@ async function lookups() {
 function studentForm(s = {}, { courses, instructors }, isNew) {
   const canCourse = isNew || ['ceo', 'admin'].includes(S.me.role);
   return html`<div class="form">
-    <div class="two">${field('Full name', 'full_name', { required: true, value: s.full_name, attrs: 'minlength="3"' })}
-    ${field('Name on certificate', 'certificate_name', { value: s.certificate_name, hint: 'Exactly as it should be printed. Defaults to full name.' })}</div>
-    <div class="two">${field('Phone', 'phone', { type: 'tel', value: s.phone })}${field('Email', 'email', { type: 'email', value: s.email })}</div>
-    <div class="two">${field('Gender', 'gender', { type: 'select', value: s.gender, options: [['', '—'], ['male', 'Male'], ['female', 'Female']] })}
-    ${field('Date of birth', 'dob', { type: 'date', value: s.dob })}</div>
-    ${field('Address', 'address', { value: s.address })}
-    <div class="two">${field('Next of kin', 'next_of_kin', { value: s.next_of_kin })}${field('Next of kin phone', 'next_of_kin_phone', { type: 'tel', value: s.next_of_kin_phone })}</div>
+    ${licenceSection(s, { required: isNew })}
+    <div class="two">${field('Name on certificate', 'certificate_name', { value: s.certificate_name, hint: 'Exactly as it should be printed. Defaults to the name above.' })}
+    ${field('Next of kin name (optional)', 'next_of_kin', { value: s.next_of_kin })}</div>
     <div class="divider"></div>
     <div class="two">${field('Course', 'course_id', { type: 'select', required: true, value: s.course_id, attrs: canCourse ? '' : 'disabled', options: [['', 'Select course'], ...courses.map((c) => [c.id, `${c.name} — ${naira(c.fee)}`])],
       hint: canCourse ? (isNew ? 'The course fee is billed automatically.' : 'Changing course re-bills the fee and alerts the CEO.') : 'Only an admin or the CEO can change the course.' })}
@@ -149,6 +146,11 @@ function overview(d) {
     </div>
     <div class="card"><div class="card-head"><h3>Certificate eligibility</h3>${s.eligible ? badge('approved', 'Eligible') : badge('pending', 'Not yet')}</div>
       ${s.eligible ? html`<p class="small">All requirements met. Certificate name: <b>${s.certificate_name}</b></p>` : html`<div class="stack tight small">${s.reasons.map((r) => html`<div class="row muted">${icon('x', 'sm')} ${r}</div>`)}</div>`}</div>
+    <div class="card"><div class="card-head"><h3>Licence registration details</h3>${s.licence ? badge('approved', 'Complete') : badge('pending', 'Missing')}</div>
+      <div class="row wrap" style="gap:16px;align-items:flex-start">
+        ${s.passport_upload_id ? html`<a href="/api/uploads/${s.passport_upload_id}" target="_blank" rel="noopener"><img src="/api/uploads/${s.passport_upload_id}" alt="Passport photograph" class="passport"></a>`
+          : html`<div class="passport empty small muted">No passport photo yet. The student uploads it from their home page.</div>`}
+        <div class="grow">${licenceView(s)}</div></div></div>
     <div class="card"><div class="card-head"><h3>Profile</h3></div><div class="kv k3">
       ${[['Instructor', s.instructor_name], ['Start date', dateF(s.start_date)], ['Expected end', dateF(s.expected_end_date)], ['Email', s.email], ['Gender', cap(s.gender)], ['Date of birth', dateF(s.dob)],
         ['Address', s.address], ['Next of kin', [s.next_of_kin, s.next_of_kin_phone].filter(Boolean).join(' · ')], ['Licence class', s.license_class], ['DSSP / FRSC ref', s.dssp_ref], ['Certificate name', s.certificate_name], ['Registered', dateF(s.created_at)]]

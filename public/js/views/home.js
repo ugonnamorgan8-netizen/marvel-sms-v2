@@ -1,4 +1,4 @@
-import { html, raw, icon, get, post, naira, num, dateF, dateShort, timeF, ago, badge, flags, ring, progressBar, empty, acts, toast, cap, weekday } from '../core.js';
+import { html, raw, icon, get, post, naira, num, dateF, dateShort, timeF, ago, badge, flags, ring, progressBar, empty, acts, toast, cap, weekday, uploadFile } from '../core.js';
 import { S, can, go, installInfo } from '../state.js';
 
 const greet = () => { const h = +new Date().toLocaleString('en-GB', { hour: 'numeric', hour12: false, timeZone: 'Africa/Lagos' }); return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening'; };
@@ -91,6 +91,9 @@ function student(ctx, d) {
   ctx.el.innerHTML = String(html`<div class="stack">
     <div class="page-head" style="margin-bottom:0"><div><p class="muted" style="margin:0">${greet()},</p><h1>${first(S.me.full_name)}</h1></div>${badge(s.training_status)}</div>
     ${installCard()}
+    ${s.passport_upload_id ? '' : html`<div class="callout brand passport-card">${icon('user')}<div class="grow"><b>Upload your passport photograph</b>
+      <div class="small">Needed to register you for your driver's licence. Use a clear, recent photo of your face on a plain background.</div>
+      <label class="btn sm primary" style="margin-top:10px">${icon('upload', 'sm')} Upload photo<input type="file" accept="image/jpeg,image/png,image/webp" hidden data-passport></label></div></div>`}
     ${d.toConfirm.length ? html`<div class="callout brand">${icon('check2')}<div class="grow"><b>${d.toConfirm.length} lesson${d.toConfirm.length > 1 ? 's' : ''} to confirm.</b> Your instructor marked ${d.toConfirm.length > 1 ? 'them' : 'it'} complete — confirm so ${d.toConfirm.length > 1 ? 'they count' : 'it counts'} toward your progress.
       <div style="margin-top:8px">${d.toConfirm.map((t) => html`<button class="btn xs primary" data-act="confirm" data-id="${t.id}" style="margin:2px">${dateShort(t.scheduled_at)}</button>`)}</div></div></div>` : ''}
     <div class="hero-card">
@@ -121,6 +124,19 @@ function student(ctx, d) {
           ${s.reasons.length ? html`<p class="tiny muted">${icon('lock', 'sm')} Your certificate is prepared automatically when you finish, and unlocks once the school approves it.</p>` : ''}
           <div class="divider"></div><div class="muted">Name on certificate: <b style="color:var(--text)">${s.certificate_name}</b></div></div>`}</div>
   </div>`);
+  ctx.el.querySelector('[data-passport]')?.addEventListener('change', async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    const label = e.target.closest('label');
+    label.classList.add('loading');
+    try {
+      const up = await uploadFile(file, { maxDim: 900, quality: 0.85 });
+      if (String(up).startsWith('local:')) { toast('You are offline. Try again when you have a connection.', 'bad'); return; }
+      await post('/students/me/passport', { upload_id: up }, { noQueue: true });
+      toast('Passport photograph uploaded', 'ok');
+      ctx.reload();
+    } finally { label.classList.remove('loading'); }
+  });
   acts(ctx.el, {
     ...commonActs,
     confirm: async (t) => { const { confirmLesson } = await import('./sessions.js'); if (await confirmLesson(+t.dataset.id)) ctx.reload(); },

@@ -573,3 +573,7 @@ DO $$ BEGIN
       ('2 Weeks Refresher', 'For drivers who need a refresher. Choose automatic or manual transmission.', 50000, 10, 14, 'choose');
   END IF;
 END $$;
+
+-- ───── v3.7: details needed to register each student for a driver's licence (required for everyone) ─────
+ALTER TABLE student_profiles ADD COLUMN IF NOT EXISTS licence jsonb;
+ALTER TABLE student_profiles ADD COLUMN IF NOT EXISTS passport_upload_id int REFERENCES uploads(id);

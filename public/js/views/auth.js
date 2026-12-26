@@ -1,4 +1,5 @@
 import { html, raw, icon, get, post, field, forms, toast, modal, naira } from '../core.js';
+import { licenceSection } from '../licence.js';
 
 const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -203,15 +204,8 @@ export async function applyForm(school) {
         <span class="grow"><b>${c.name}</b> · ${naira(c.fee)}<div class="tiny muted">${c.transmission_mode === 'both' ? 'Automatic and manual transmission included' : 'You choose automatic or manual'}</div></span></label>`)}</div>`
         : html`<div class="callout warn small">${icon('alert')}<div>Courses could not be loaded. Check your connection and open this form again.</div></div>`}
       <div id="tx-wrap">${field('Transmission', 'transmission', { type: 'select', options: [['', 'Choose…'], ['automatic', 'Automatic'], ['manual', 'Manual']] })}</div>
-      <h4 class="form-sec">Your details</h4>
-      <div class="two">${field('Full name', 'full_name', { required: true, attrs: 'autocomplete="name" minlength="3"' })}
-      ${field('Name on certificate', 'certificate_name', { hint: 'Exactly as it should be printed. Leave empty to use your full name.' })}</div>
-      <div class="two">${field('Phone number', 'phone', { type: 'tel', required: true, placeholder: '080…', attrs: 'autocomplete="tel" inputmode="tel"' })}
-      ${field('Email (optional)', 'email', { type: 'email', attrs: 'autocomplete="email"' })}</div>
-      <div class="two">${field('Gender', 'gender', { type: 'select', required: true, options: [['', 'Select'], ['male', 'Male'], ['female', 'Female']] })}
-      ${field('Date of birth', 'dob', { type: 'date', required: true })}</div>
-      ${field('Home address', 'address', { required: true, attrs: 'autocomplete="street-address"' })}
-      <div class="two">${field('Next of kin', 'next_of_kin', { required: true })}${field('Next of kin phone', 'next_of_kin_phone', { type: 'tel', required: true, attrs: 'inputmode="tel"' })}</div>
+      ${licenceSection({}, { required: true })}
+      ${field('Name on certificate (optional)', 'certificate_name', { hint: 'Exactly as it should be printed on your driving school certificate. Leave empty to use your name above.' })}
       ${field('Best time for lessons', 'preferred', { type: 'select', options: [['any', 'Any time'], ['morning', 'Mornings'], ['afternoon', 'Afternoons'], ['weekend', 'Weekends']] })}
       <h4 class="form-sec">Your sign-in</h4>
       <div class="two">${field('Choose a username', 'username', { required: true, placeholder: 'e.g. adaeze.o', attrs: 'autocomplete="username" autocapitalize="none" minlength="3" maxlength="40" pattern="[A-Za-z0-9._\\-]+"', hint: 'Letters, numbers, dot, dash or underscore.' })}

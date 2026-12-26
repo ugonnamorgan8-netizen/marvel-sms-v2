@@ -5,6 +5,7 @@ const audit = require('../audit');
 const { requirePerm, can, MANAGEABLE, ROLE_LABEL } = require('../auth');
 const { notify, studentSummaries, progressOf, eligibility, getSettings } = require('../services');
 const { h, str, num, date, id, oneOf, bad, forbidden, notFound, tempPassword, ipOf, phone: phoneOk, email: emailOk } = require('../util');
+const { licenceFields, fullNameOf } = require('../licence');
 
 // ───────────────────────── Students ─────────────────────────
 const TRAINING = ['enrolled', 'in_training', 'completed', 'certified', 'withdrawn'];
@@ -67,15 +68,34 @@ router.get('/students/me', h(async (req, res) => {
   res.json(d);
 }));
 
+/** The student uploads their passport photograph after registration (needed for the licence). */
+router.post('/students/me/passport', h(async (req, res) => {
+  if (req.user.role !== 'student') throw forbidden();
+  const upId = id(req.body.upload_id, 'Photo');
+  const up = await db.one(`SELECT id FROM uploads WHERE id=$1 AND owner_id=$2 AND mime LIKE 'image/%'`, [upId, req.user.id]);
+  if (!up) throw bad('Upload a JPG, PNG or WEBP photo');
+  await db.query('UPDATE student_profiles SET passport_upload_id=$2 WHERE user_id=$1', [req.user.id, upId]);
+  await audit.log(req, 'student.passport', 'student', req.user.id, { upload_id: upId });
+  res.json({ ok: true });
+}));
+
 router.get('/students/:id', h(async (req, res) => {
   const sid = id(req.params.id);
   await assertStudentAccess(req.user, sid);
   res.json(await studentDetail(sid));
 }));
 
-function studentFields(b) {
+/** licenceRequired: new registrations must include every licence detail (surname, blood group, state of origin…). */
+function studentFields(b, { licenceRequired = false } = {}) {
+  // Callers that send one full name (older app versions, imports) get it split into first / middle / surname.
+  if (!b.surname && !b.first_name && b.full_name) {
+    const p = String(b.full_name).trim().split(/\s+/);
+    if (p.length > 1) b = { ...b, first_name: p[0], middle_name: p.slice(1, -1).join(' ') || null, surname: p[p.length - 1] };
+  }
+  const licence = licenceFields(b, { required: licenceRequired });
   return {
-    full_name: str(b.full_name, 'Full name', { required: true, max: 120, min: 3 }),
+    licence,
+    full_name: str(licence?.first_name && licence?.surname ? fullNameOf(licence) : b.full_name, 'Full name', { required: true, max: 120, min: 3 }),
     certificate_name: str(b.certificate_name, 'Name on certificate', { max: 120 }),
     phone: phoneOk(b.phone, 'Phone'),
     email: emailOk(b.email, 'Email'),
@@ -129,10 +149,10 @@ async function createStudent(c, req, f, { hash, username } = {}) {
   const start = f.start_date || new Date().toISOString().slice(0, 10);
   await c.query(
     `INSERT INTO student_profiles (user_id, student_code, certificate_name, gender, dob, address, next_of_kin,
-       next_of_kin_phone, license_class, dssp_ref, course_id, instructor_id, start_date, expected_end_date, notes, transmission)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::date,$13::date + $14::int,$15,$16)`,
+       next_of_kin_phone, license_class, dssp_ref, course_id, instructor_id, start_date, expected_end_date, notes, transmission, licence)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::date,$13::date + $14::int,$15,$16,$17)`,
     [u.id, code, f.certificate_name || f.full_name, f.gender, f.dob, f.address, f.next_of_kin, f.next_of_kin_phone,
-     f.license_class, f.dssp_ref, f.course_id, f.instructor_id, start, course.duration_days, f.notes, transmission]);
+     f.license_class, f.dssp_ref, f.course_id, f.instructor_id, start, course.duration_days, f.notes, transmission, f.licence]);
   await c.query(
     `INSERT INTO charges (student_id, kind, description, amount, created_by, approved_by)
      VALUES ($1,'course',$2,$3,$4,$4)`, [u.id, `${course.name} — course fee`, course.fee, req.user.id]);
@@ -143,7 +163,7 @@ async function createStudent(c, req, f, { hash, username } = {}) {
 }
 
 router.post('/students', requirePerm('students.manage'), h(async (req, res) => {
-  const f = studentFields(req.body);
+  const f = studentFields(req.body, { licenceRequired: true });
   if (!f.course_id) throw bad('Course is required');
   const pw = tempPassword();
   const hash = await bcrypt.hash(pw, 11);
@@ -164,7 +184,7 @@ router.put('/students/:id', requirePerm('students.manage'), h(async (req, res) =
     // Older records may have no transmission yet; editing them never fails because of it.
     const transmission = newCourse?.transmission_mode === 'both' ? 'both'
       : ['manual', 'automatic'].includes(f.transmission) ? f.transmission : (before.transmission === 'both' ? null : before.transmission);
-    await c.query('UPDATE student_profiles SET transmission=$2 WHERE user_id=$1', [sid, transmission]);
+    await c.query('UPDATE student_profiles SET transmission=$2, licence=COALESCE($3, licence) WHERE user_id=$1', [sid, transmission, f.licence]);
     await c.query('UPDATE users SET full_name=$2, phone=$3, email=$4 WHERE id=$1', [sid, f.full_name, f.phone, f.email]);
     await c.query(
       `UPDATE student_profiles SET certificate_name=$2, gender=$3, dob=$4, address=$5, next_of_kin=$6, next_of_kin_phone=$7,

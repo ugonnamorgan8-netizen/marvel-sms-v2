@@ -45,7 +45,13 @@ pub.post('/public/enquiries', enquiryLimiter, h(async (req, res) => {
   // Bots submit instantly; people take a few seconds to fill the form.
   if (Number(b.elapsed_ms) > 0 && Number(b.elapsed_ms) < 2500) return res.status(201).json({ ok: true });
   // The applicant fills in the same form the office uses, so nobody has to type it in again.
-  const f = studentFields({ ...b, instructor_id: null, start_date: null, notes: null, license_class: null, dssp_ref: null });
+  // Licence details are compulsory for everyone, even students not paying for the licence yet.
+  const f = studentFields({ ...b, full_name: null, instructor_id: null, start_date: null, notes: null, license_class: null, dssp_ref: null }, { licenceRequired: true });
+  if (!f.gender) throw bad('Gender is required');
+  if (!f.dob) throw bad('Date of birth is required');
+  if (!f.address) throw bad('Contact address is required');
+  if (!f.email) throw bad('Email address is required');
+  if (!f.next_of_kin_phone) throw bad('Next of kin number is required');
   const phone = str(b.phone, 'Phone', { required: true, max: 30 });
   if (!/^\+?[\d\s()-]{7,20}$/.test(phone)) throw bad('Enter a valid phone number');
   if (f.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(f.email)) throw bad('Enter a valid email address');
@@ -64,7 +70,7 @@ pub.post('/public/enquiries', enquiryLimiter, h(async (req, res) => {
   if (dup) return res.status(201).json({ ok: true }); // already received today
   const taken = await db.one(`SELECT 1 FROM users WHERE lower(username)=$1 UNION ALL SELECT 1 FROM enquiries WHERE lower(username)=$1 AND status IN ('new','contacted') LIMIT 1`, [username]);
   if (taken) throw bad('That username is taken. Please choose another.');
-  const details = { certificate_name: f.certificate_name, gender: f.gender, dob: f.dob, address: f.address, next_of_kin: f.next_of_kin, next_of_kin_phone: f.next_of_kin_phone };
+  const details = { certificate_name: f.certificate_name, gender: f.gender, dob: f.dob, address: f.address, next_of_kin: f.next_of_kin, next_of_kin_phone: f.next_of_kin_phone, licence: f.licence };
   const hash = await bcrypt.hash(String(b.password), 11);
   const r = await db.one(
     `INSERT INTO enquiries (full_name, phone, email, course_id, preferred, message, ip, details, username, password_hash, transmission)
@@ -105,7 +111,7 @@ router.post('/enquiries/:id/approve', requirePerm('students.manage'), h(async (r
     if (!e) throw notFound('Application');
     if (!['new', 'contacted'].includes(e.status)) throw bad('This application has already been handled');
     const f = studentFields({
-      ...(e.details || {}), full_name: e.full_name, phone: e.phone, email: e.email,
+      ...(e.details || {}), ...(e.details?.licence || {}), full_name: e.full_name, phone: e.phone, email: e.email,
       course_id: b.course_id || e.course_id, transmission: b.transmission || e.transmission,
       instructor_id: b.instructor_id || null, start_date: b.start_date || null, notes: e.message || null,
     });

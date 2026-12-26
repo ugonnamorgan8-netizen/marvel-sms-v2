@@ -1,6 +1,7 @@
 // Online registrations: the student filled in the whole form themselves. The office assigns an instructor and approves.
 import { html, icon, get, post, dateTime, ago, badge, acts, toast, empty, cap, modal, field, todayISO, showCredentials } from '../core.js';
 import { go } from '../state.js';
+import { licenceView } from '../licence.js';
 
 const TX = { automatic: 'Automatic', manual: 'Manual', both: 'Automatic + manual' };
 
@@ -13,8 +14,10 @@ export async function enquiries(ctx) {
   const T = (k, l) => html`<a href="#/enquiries?status=${k}" class="${status === k ? 'on' : ''}">${l} (${count(k)})</a>`;
   const info = (e) => {
     const d = e.details || {};
-    const items = [['Course', e.course_name || 'Not chosen'], ['Transmission', TX[e.transmission] || '—'], ['Gender', cap(d.gender || '') || '—'], ['Date of birth', d.dob || '—'],
-      ['Address', d.address || '—'], ['Next of kin', d.next_of_kin ? `${d.next_of_kin}${d.next_of_kin_phone ? ' · ' + d.next_of_kin_phone : ''}` : '—'], ['Username', e.username || '—']];
+    const items = [['Course', e.course_name || 'Not chosen'], ['Transmission', TX[e.transmission] || '—'], ['Username', e.username || '—']];
+    if (d.licence) return html`<div class="kv small" style="margin-top:6px">${items.map(([k, v]) => html`<div><span>${k}</span>${v}</div>`)}</div>
+      <details class="lic-details"><summary class="small"><b>Licence registration details</b></summary>${licenceView({ ...d, phone: e.phone, email: e.email })}</details>`;
+    items.push(['Gender', cap(d.gender || '') || '—'], ['Date of birth', d.dob || '—'], ['Address', d.address || '—']);
     return html`<div class="kv small" style="margin-top:6px">${items.map(([k, v]) => html`<div><span>${k}</span>${v}</div>`)}</div>`;
   };
   ctx.el.innerHTML = String(html`
