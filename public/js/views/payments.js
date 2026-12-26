@@ -267,39 +267,53 @@ export async function studentPay(ctx) {
   const code = S.me.student?.student_code || S.me.username;
   const hasLicense = me.charges.some((c) => c.kind === 'license' && c.status !== 'void');
   const licFee = Number(me.license_fee || 0);
+  // What each purpose costs right now (the student can still pay part of it).
+  const licCharged = me.charges.filter((c) => c.kind === 'license' && c.status !== 'void').reduce((a, c) => a + c.amount, 0);
+  const owed = Math.max(0, s.balance);
+  const trainingDue = Math.max(0, owed - (hasLicense ? licCharged : 0));
+  const licenceDue = hasLicense ? Math.min(owed, licCharged) : licFee;
+  const due = { training: trainingDue, license: licenceDue, both: trainingDue + licenceDue };
+  const PURPOSES = [
+    ['training', 'Training', 'Your driving course fee', 'car'],
+    ['license', 'License services', "Driver's licence processing", 'badgecheck'],
+    ['both', 'Both', 'Training and license services', 'wallet'],
+  ];
   ctx.el.innerHTML = String(html`<div class="stack">
-    <div class="page-head" style="margin-bottom:0"><div><h1>Payments</h1><p>${auto ? 'Pay into the school account with your Student ID as the narration. It is confirmed automatically.' : 'Pay into the school account, then upload your receipt.'}</p></div></div>
+    <div class="page-head" style="margin-bottom:0"><div><h1>Payments</h1><p>Choose what you are paying for, then pay into the school account.</p></div></div>
     <div class="grid g3">
       <div class="stat ${s.balance > 0 ? 'alert' : ''}"><div class="lbl">Balance due</div><div class="val">${naira(Math.max(0, s.balance))}</div></div>
       <div class="stat"><div class="lbl">Paid</div><div class="val">${naira(s.total_paid)}</div><div class="sub">of ${naira(s.total_charged)}</div></div>
       <div class="stat"><div class="lbl">Awaiting confirmation</div><div class="val">${naira(pendingTotal)}</div></div>
     </div>
-    ${b.account_number ? html`<div class="bank">
-      <div class="row between"><span class="muted small">${b.bank_name}</span>${icon('bank')}</div>
-      <div class="acct">${b.account_number}</div><div style="font-weight:600">${b.account_name}</div>
-      <div class="muted small" style="margin-top:8px">Narration / remark: <b style="color:#fff">${code}</b>${b.instructions ? ' · ' + b.instructions : ''}</div>
-      <div class="row wrap" style="margin-top:14px;gap:8px"><button class="btn sm" data-act="copy">${icon('copy')} Copy account number</button><button class="btn sm" data-act="copycode">${icon('copy')} Copy Student ID</button></div></div>
-      ${auto ? html`<div class="callout ok small">${icon('zap')}<div><b>Automatic confirmation.</b> Type <b>${code}</b> in the transfer narration (remark). When the money lands, the school's bank alert confirms it and your receipt appears here, usually within minutes. No need to upload anything.</div></div>` : ''}
-      <div class="callout warn small">${icon('shield')}<div><b>Only pay into the account above.</b> Never give cash or transfer to a staff member's personal account. If anyone asks you to, report it to the school management.</div></div>`
-    : html`<div class="callout warn">${icon('alert')}<div>The school has not set up its payment account yet. Please contact the office.</div></div>`}
-    <div class="card"><div class="card-head"><h3>${icon('upload')} ${auto ? 'Forgot the Student ID in the narration?' : "I've made a payment"}</h3></div>
-      ${auto ? html`<p class="small muted" style="margin:-4px 0 12px">Tell us about the transfer and it will be matched to you as soon as the bank alert arrives.</p>` : ''}
-      <form class="form" data-form="submit">
-        <div class="field"><label>Purpose of payment</label><div class="course-pick" id="purpose">
-          ${[['training', 'Training', 'Your course fee'], ['license', 'License services', licFee ? `Driver's licence processing · ${naira(licFee)}` : "Driver's licence processing"], ['both', 'Both', 'Training and license services']]
-            .map(([v, l, sub], i) => html`<label class="pickrow"><input type="radio" name="purpose_kind" value="${v}" required ${i === 0 ? 'checked' : ''}><span class="grow"><b>${l}</b><div class="tiny muted">${sub}</div></span></label>`)}
-        </div></div>
-        <div class="two">${field('Amount paid (₦)', 'amount', { type: 'number', required: true, min: 1, step: '0.01', value: s.balance > 0 ? s.balance : '' })}
-        ${field('Date of transfer', 'paid_on', { type: 'date', required: true, value: todayISO(), max: todayISO() })}</div>
-        <div class="two">${field('Name on the transfer', 'payer_name', { required: true, value: S.me.full_name })}
-        ${field('Transaction reference', 'bank_reference', { placeholder: 'From your bank receipt' })}</div>
-        ${field('Note (optional)', 'purpose', { placeholder: 'e.g. First instalment' })}
-        ${fileField(auto ? 'Receipt / screenshot (optional)' : 'Upload receipt / screenshot', 'proof_id', { required: !auto })}
-        <button class="btn primary lg" type="submit">${icon('send')} ${auto ? 'Match my transfer' : 'Submit for confirmation'}</button>
-      </form></div>
+    <div class="card"><div class="card-head"><h3>${icon('wallet')} What are you paying for?</h3></div>
+      <div class="purpose-grid">${PURPOSES.map(([v, l, sub, ic]) => html`<button type="button" class="purpose-card" data-act="purpose" data-v="${v}" aria-pressed="false">
+        ${icon(ic)}<b>${l}</b><span class="small muted">${sub}</span>${due[v] ? html`<span class="purpose-amt">${naira(due[v])}</span>` : ''}</button>`)}</div></div>
+    <div id="paybox" class="stack" hidden>
+      ${b.account_number ? html`<div class="bank">
+        <div class="row between"><span class="muted small">${b.bank_name}</span>${icon('bank')}</div>
+        <div class="paying-for small">Paying for: <b id="pf-label">—</b> · <b id="pf-amt"></b></div>
+        <div class="acct">${b.account_number}</div><div style="font-weight:600">${b.account_name}</div>
+        <div class="muted small" style="margin-top:8px">Narration / remark: <b style="color:#fff">${code}</b>${b.instructions ? ' · ' + b.instructions : ''}</div>
+        <div class="row wrap" style="margin-top:14px;gap:8px"><button class="btn sm" data-act="copy">${icon('copy')} Copy account number</button><button class="btn sm" data-act="copycode">${icon('copy')} Copy Student ID</button></div></div>
+        ${auto ? html`<div class="callout ok small">${icon('zap')}<div><b>Automatic confirmation.</b> Type <b>${code}</b> in the transfer narration (remark). When the money lands, the school's bank alert confirms it and your receipt appears here, usually within minutes. No need to upload anything.</div></div>` : ''}
+        <div class="callout warn small">${icon('shield')}<div><b>Only pay into the account above.</b> Never give cash or transfer to a staff member's personal account. If anyone asks you to, report it to the school management.</div></div>`
+      : html`<div class="callout warn">${icon('alert')}<div>The school has not set up its payment account yet. Please contact the office.</div></div>`}
+      <div class="card"><div class="card-head"><h3>${icon('upload')} ${auto ? 'Forgot the Student ID in the narration?' : "I've made a payment"}</h3></div>
+        ${auto ? html`<p class="small muted" style="margin:-4px 0 12px">Tell us about the transfer and it will be matched to you as soon as the bank alert arrives.</p>` : html`<p class="small muted" style="margin:-4px 0 12px">After transferring, fill this in and upload your receipt.</p>`}
+        <form class="form" data-form="submit">
+          <input type="hidden" name="purpose_kind" value="">
+          <div class="two">${field('Amount paid (₦)', 'amount', { type: 'number', required: true, min: 1, step: '0.01' })}
+          ${field('Date of transfer', 'paid_on', { type: 'date', required: true, value: todayISO(), max: todayISO() })}</div>
+          <div class="two">${field('Name on the transfer', 'payer_name', { required: true, value: S.me.full_name })}
+          ${field('Transaction reference', 'bank_reference', { placeholder: 'From your bank receipt' })}</div>
+          ${field('Note (optional)', 'purpose', { placeholder: 'e.g. First instalment' })}
+          ${fileField(auto ? 'Receipt / screenshot (optional)' : 'Upload receipt / screenshot', 'proof_id', { required: !auto })}
+          <button class="btn primary lg" type="submit">${icon('send')} ${auto ? 'Match my transfer' : 'Submit for confirmation'}</button>
+        </form></div>
+    </div>
     <div class="card pad0"><div class="card-head" style="padding:14px 16px 0"><h3>My payments</h3></div>
       ${table([
-        { label: 'Amount', primary: true, render: (p) => html`<b>${naira(p.amount)}</b>` },
+        { label: 'Amount', primary: true, render: (p) => html`<b>${naira(p.amount)}</b>${p.purpose ? html`<div class="tiny muted">${p.purpose}</div>` : ''}` },
         { label: 'Date', render: (p) => dateF(p.paid_on) },
         { label: 'Status', render: (p) => html`${badge(p.status)}${p.reject_reason ? html`<div class="tiny" style="color:var(--bad)">${p.reject_reason}</div>` : ''}` },
         { label: 'Receipt', render: (p) => (p.status === 'confirmed' ? html`<button class="btn xs" data-act="receipt" data-id="${p.id}">${icon('download', 'sm')} ${p.receipt_no}</button>` : '—') },
@@ -308,21 +322,27 @@ export async function studentPay(ctx) {
       ${table([{ label: 'Item', primary: true, key: 'description' }, { label: 'Status', render: (c) => badge(c.status) }, { label: 'Amount', cls: 'num', render: (c) => naira(c.amount) }], me.charges.filter((c) => c.status !== 'void'))}</div>
   </div>`);
   wireUploads(ctx.el);
-  // Suggest the amount for the chosen purpose; the student can still change it.
-  const amt = ctx.el.querySelector('input[name="amount"]');
-  const owed = Math.max(0, s.balance);
-  const extra = hasLicense ? 0 : licFee;
-  ctx.el.querySelectorAll('input[name="purpose_kind"]').forEach((r) => r.addEventListener('change', () => {
-    const v = { training: owed, license: hasLicense ? '' : licFee, both: owed + extra }[r.value];
-    if (amt && v) amt.value = v;
-  }));
+  const box = ctx.el.querySelector('#paybox');
   acts(ctx.el, {
+    // Picking a purpose reveals the account to pay into, with the amount for that purpose filled in.
+    purpose: (t) => {
+      const v = t.dataset.v;
+      ctx.el.querySelectorAll('.purpose-card').forEach((c) => { const on = c === t; c.classList.toggle('on', on); c.setAttribute('aria-pressed', String(on)); });
+      box.hidden = false;
+      box.querySelector('input[name="purpose_kind"]').value = v;
+      const label = PURPOSES.find((p) => p[0] === v)[1];
+      const lab = box.querySelector('#pf-label'); if (lab) lab.textContent = label;
+      const amt = box.querySelector('#pf-amt'); if (amt) amt.textContent = due[v] ? naira(due[v]) : '';
+      const inp = box.querySelector('input[name="amount"]'); if (due[v]) inp.value = due[v];
+      box.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    },
     copy: async () => { await navigator.clipboard?.writeText(b.account_number); toast('Account number copied', 'ok'); },
     copycode: async () => { await navigator.clipboard?.writeText(code); toast('Student ID copied', 'ok'); },
     receipt: (t) => openDoc(`/payments/${t.dataset.id}/receipt`),
   });
   forms(ctx.el, {
-    submit: async (d, f) => {
+    submit: async (d) => {
+      if (!d.purpose_kind) throw new Error('Choose what you are paying for first');
       if (!d.proof_id && !auto) throw new Error('Please upload your receipt first');
       if (!d.proof_id) delete d.proof_id;
       const r = await post('/payments/submit', d);

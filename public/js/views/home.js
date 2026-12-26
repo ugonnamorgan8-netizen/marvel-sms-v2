@@ -1,4 +1,4 @@
-import { html, raw, icon, get, post, naira, num, dateF, dateShort, timeF, ago, badge, flags, ring, progressBar, empty, acts, toast, cap, weekday, uploadFile } from '../core.js';
+import { html, raw, icon, get, post, naira, num, dateF, dateShort, timeF, ago, badge, flags, ring, progressBar, empty, acts, toast, cap, weekday, uploadFile, modal } from '../core.js';
 import { S, can, go, installInfo } from '../state.js';
 
 const greet = () => { const h = +new Date().toLocaleString('en-GB', { hour: 'numeric', hour12: false, timeZone: 'Africa/Lagos' }); return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening'; };
@@ -124,6 +124,7 @@ function student(ctx, d) {
           ${s.reasons.length ? html`<p class="tiny muted">${icon('lock', 'sm')} Your certificate is prepared automatically when you finish, and unlocks once the school approves it.</p>` : ''}
           <div class="divider"></div><div class="muted">Name on certificate: <b style="color:var(--text)">${s.certificate_name}</b></div></div>`}</div>
   </div>`);
+  approvedPopup(ctx);
   ctx.el.querySelector('[data-passport]')?.addEventListener('change', async (e) => {
     const file = e.target.files[0];
     if (!file) return;
@@ -142,6 +143,27 @@ function student(ctx, d) {
     confirm: async (t) => { const { confirmLesson } = await import('./sessions.js'); if (await confirmLesson(+t.dataset.id)) ctx.reload(); },
   });
 }
+
+/** First sign-in after the office approves a self-registration: a one-time "you're approved" pop-up. */
+async function approvedPopup(ctx) {
+  const list = await get('/notifications', { fresh: true, quiet: true }).catch(() => []);
+  const n = list.find((x) => x.kind === 'approved' && !x.read);
+  if (!n || approvedShowing) return;
+  // A new student may get the first-run tour at the same moment: show this once the tour or any dialog is closed.
+  for (let i = 0; i < 600 && document.querySelector('.overlay, .tour'); i++) await new Promise((r) => setTimeout(r, 1000));
+  if (!ctx.isCurrent() || approvedShowing || document.querySelector('.overlay, .tour')) return;
+  approvedShowing = true;
+  // Marked read only once the student has seen and closed it, so a reload or re-draw can never swallow it.
+  await modal({
+    title: '🎉 You\'re approved!', submit: 'Get started',
+    body: html`<div class="stack tight"><p><b>${n.title}.</b></p><p class="small">${n.body}</p>
+      <p class="small muted">Next: make your first payment from <b>Payments</b>, and upload your passport photograph for your driver's licence.</p></div>`,
+    onSubmit: (_d, _f, close) => close(true),
+  });
+  approvedShowing = false;
+  await post('/notifications/read', { ids: [n.id] }, { noQueue: true }).catch(() => {});
+}
+let approvedShowing = false;
 
 // ═════════ Instructor ═════════
 function instructor(ctx, d) {

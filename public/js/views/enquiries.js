@@ -58,8 +58,9 @@ export async function enquiries(ctx) {
         onSubmit: async (d, _f, close) => close(await post(`/enquiries/${e.id}/approve`, d, { noQueue: true })),
       });
       if (!r) return;
-      toast(`${e.full_name} is registered`, 'ok');
+      // Self-registered students already have their own sign-in: nothing to hand over, they get an "approved" pop-up.
       if (r.temp_password) await showCredentials('Student account created', r.username, r.temp_password);
+      else toast(`${e.full_name} is approved and has been notified`, 'ok');
       go(`/students/${r.id}`);
     },
   });

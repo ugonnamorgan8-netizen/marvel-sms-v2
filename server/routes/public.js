@@ -121,9 +121,20 @@ router.post('/enquiries/:id/approve', requirePerm('students.manage'), h(async (r
     const st = await createStudent(c, req, f, { hash, username: e.password_hash ? e.username : null });
     await c.query(`UPDATE enquiries SET status='converted', handled_by=$2, student_id=$3, password_hash=NULL, updated_at=now() WHERE id=$1`, [eid, req.user.id, st.id]);
     await audit.log(req, 'enquiry.approved', 'enquiry', eid, { student_id: st.id }, c);
-    return { ...st, temp_password: pw };
+    return { ...st, temp_password: pw, email: e.email, full_name: e.full_name, self_registered: !!e.password_hash };
   });
-  res.status(201).json(out);
+  // Also email the student when email is set up (best effort; the in-app pop-up is the main notice).
+  const mail = require('../mail');
+  if (out.self_registered && out.email && mail.enabled()) {
+    const s = await getSettings();
+    const sending = mail.send({
+      to: out.email, subject: `Your registration at ${s.school.name} is approved`,
+      text: `Hello ${out.full_name},\n\nYour registration has been approved. Sign in with your username "${out.username}" and the password you chose.\nYour student ID is ${out.student_code}; use it as the narration when you pay.\n\n${s.school.name}`,
+    }).catch((err) => console.error('[mail] approval email failed', err.message));
+    if (process.env.VERCEL) { try { require('@vercel/functions').waitUntil(sending); } catch { /* not on Vercel */ } }
+  }
+  const { email: _e, full_name: _n, ...body } = out;
+  res.status(201).json(body);
 }));
 
 module.exports = { pub, router };

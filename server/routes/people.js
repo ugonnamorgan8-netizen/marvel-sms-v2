@@ -157,7 +157,12 @@ async function createStudent(c, req, f, { hash, username } = {}) {
     `INSERT INTO charges (student_id, kind, description, amount, created_by, approved_by)
      VALUES ($1,'course',$2,$3,$4,$4)`, [u.id, `${course.name} — course fee`, course.fee, req.user.id]);
   await audit.log(req, 'student.created', 'student', u.id, { code, full_name: f.full_name, course: course.name, fee: course.fee, transmission }, c);
-  await notify({ user: u.id }, { title: 'Welcome to Marvel Driving School', body: `Your student ID is ${code}. Track your lessons, payments and exams here.`, kind: 'info', link: '#/' }, c);
+  if (username) {
+    // Self-registered: the student sees this as a pop-up the moment they sign in.
+    await notify({ user: u.id }, { title: 'Your registration is approved', body: `Welcome to Marvel Driving School! You're enrolled on ${course.name}. Use ${code} as the narration when you pay.`, kind: 'approved', link: '#/' }, c);
+  } else {
+    await notify({ user: u.id }, { title: 'Welcome to Marvel Driving School', body: `Your student ID is ${code}. Track your lessons, payments and exams here.`, kind: 'info', link: '#/' }, c);
+  }
   if (f.instructor_id) await notify({ user: f.instructor_id }, { title: 'New student assigned', body: `${f.full_name} (${code}) has been assigned to you.`, kind: 'info', link: `#/students/${u.id}` }, c);
   return { id: u.id, username: login, student_code: code };
 }
