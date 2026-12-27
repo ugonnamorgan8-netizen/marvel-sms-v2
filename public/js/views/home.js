@@ -271,7 +271,7 @@ function ceo(ctx, d) {
   const alerts = d.approvals + d.flags + d.disputes;
   ctx.el.innerHTML = String(html`<div class="stack">
     <div class="page-head" style="margin-bottom:0"><div><p class="muted" style="margin:0">${greet()},</p><h1>${first(S.me.full_name)}</h1></div>
-      <a class="btn sm" href="#/reports">${icon('download')} Reports</a></div>
+      <div class="row wrap" style="gap:6px;justify-content:flex-end"><a class="btn sm" href="#/reports">${icon('download')} Reports</a><a class="btn sm danger" href="#/delete-accounts">${icon('trash', 'sm')} Delete accounts</a></div></div>
     ${installCard()}
     ${certBanner(n.pending_certs)}
     ${alerts ? html`<a class="callout bad" href="#/oversight">${icon('shield')}<div class="grow"><b>Needs your attention:</b> ${[d.approvals && `${d.approvals} approval${d.approvals > 1 ? 's' : ''}`, d.flags && `${d.flags} flagged payment${d.flags > 1 ? 's' : ''}`, d.disputes && `${d.disputes} disputed lesson${d.disputes > 1 ? 's' : ''}`].filter(Boolean).join(' · ')}</div>${icon('chevron')}</a>` : ''}

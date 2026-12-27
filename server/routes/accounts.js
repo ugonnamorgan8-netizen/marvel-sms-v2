@@ -1,4 +1,4 @@
-// Developer-only account deletion, confirmed with a 4-digit delete PIN the developer creates.
+// Account deletion for the developer and the CEO, each confirmed with their own 4-digit delete PIN.
 // An account with no kept records is removed completely. One with payments, lessons, certificates or sign-in
 // history cannot be (those records are protected for the school's books and audit), so the person's details
 // are erased instead: name, contacts, licence details and photos are wiped and the account can never sign in again.
@@ -10,7 +10,10 @@ const { requirePerm } = require('../auth');
 const { notify } = require('../services');
 const { h, str, id, bad, forbidden, notFound, HttpError } = require('../util');
 
-const devOnly = [requirePerm('system.manage'), (req, _res, next) => next(req.user.role === 'developer' ? undefined : forbidden())];
+const devOnly = [requirePerm('accounts.delete')];
+// Whoever deletes, the other side is told: the developer's actions go to the CEO, the CEO's to the developer.
+const watcher = (req) => ({ role: req.user.role === 'ceo' ? 'developer' : 'ceo' });
+const ROLE_NAME = { ceo: 'CEO', developer: 'developer' };
 const MAX_FAILS = 5;
 const LOCK_MIN = 15;
 const weakPin = (p) => /^(\d)\1{3}$/.test(p) || '0123456789'.includes(p) || '9876543210'.includes(p);
@@ -31,7 +34,7 @@ router.post('/dev/delete-pin', ...devOnly, h(async (req, res) => {
   if (!(await bcrypt.compare(password, u.password_hash))) throw bad('Your account password is incorrect');
   await db.query('UPDATE users SET delete_pin_hash=$2, delete_pin_fails=0, delete_pin_locked_until=NULL WHERE id=$1', [req.user.id, await bcrypt.hash(pin, 11)]);
   await audit.log(req, u.delete_pin_hash ? 'dev.delete_pin_changed' : 'dev.delete_pin_created', 'user', req.user.id, {});
-  await notify({ role: 'ceo' }, { title: 'Developer delete PIN ' + (u.delete_pin_hash ? 'changed' : 'created'), body: `${req.user.full_name} ${u.delete_pin_hash ? 'changed' : 'created'} the PIN used to confirm account deletions.`, kind: 'alert', link: '#/audit', by: req.user.id });
+  await notify(watcher(req), { title: ROLE_NAME[req.user.role][0].toUpperCase() + ROLE_NAME[req.user.role].slice(1) + ' delete PIN ' + (u.delete_pin_hash ? 'changed' : 'created'), body: `${req.user.full_name} ${u.delete_pin_hash ? 'changed' : 'created'} the PIN used to confirm account deletions.`, kind: 'alert', link: '#/audit', by: req.user.id });
   res.json({ ok: true });
 }));
 
@@ -83,8 +86,8 @@ router.post('/dev/accounts/:id/delete', ...devOnly, h(async (req, res) => {
     const lock = fails >= MAX_FAILS;
     await db.query(`UPDATE users SET delete_pin_fails=$2, delete_pin_locked_until=CASE WHEN $3 THEN now() + make_interval(mins => $4) END WHERE id=$1`, [req.user.id, lock ? 0 : fails, lock, LOCK_MIN]);
     await audit.log(req, 'dev.delete_pin_wrong', 'user', uid, { attempt: fails, locked: lock });
-    if (lock) await notify({ role: 'ceo' }, { title: 'Account deletion locked', body: `${MAX_FAILS} wrong delete PINs were entered on ${req.user.full_name}'s developer account. Deletion is locked for ${LOCK_MIN} minutes.`, kind: 'alert', link: '#/audit' });
-    throw bad(lock ? `Wrong PIN. Deletion is now locked for ${LOCK_MIN} minutes and the CEO has been alerted.` : `Wrong PIN. ${MAX_FAILS - fails} attempt${MAX_FAILS - fails === 1 ? '' : 's'} left.`);
+    if (lock) await notify(watcher(req), { title: 'Account deletion locked', body: `${MAX_FAILS} wrong delete PINs were entered on ${req.user.full_name}'s ${ROLE_NAME[req.user.role]} account. Deletion is locked for ${LOCK_MIN} minutes.`, kind: 'alert', link: '#/audit' });
+    throw bad(lock ? `Wrong PIN. Deletion is now locked for ${LOCK_MIN} minutes and the ${req.user.role === 'ceo' ? 'developer has' : 'CEO has'} been alerted.` : `Wrong PIN. ${MAX_FAILS - fails} attempt${MAX_FAILS - fails === 1 ? '' : 's'} left.`);
   }
   await db.query('UPDATE users SET delete_pin_fails=0 WHERE id=$1', [req.user.id]);
   const out = await db.tx(async (c) => {
@@ -97,7 +100,7 @@ router.post('/dev/accounts/:id/delete', ...devOnly, h(async (req, res) => {
     try { await c.query('SELECT marvel_remove_account($1)', [uid]); }
     catch { await c.query('ROLLBACK TO SAVEPOINT remove_try'); mode = 'erased'; await erase(c, u); }
     await audit.log(req, 'account.deleted', 'user', uid, { mode, role: u.role, username: u.username, student_code: u.student_code }, c);
-    await notify({ role: 'ceo' }, { title: 'Account deleted', body: `${req.user.full_name} deleted the ${u.role} account ${u.student_code || '@' + u.username} (${mode === 'removed' ? 'removed completely' : 'personal details erased; payment and training records kept'}).`, kind: 'alert', link: '#/audit', by: req.user.id }, c);
+    await notify(watcher(req), { title: 'Account deleted', body: `${req.user.full_name} deleted the ${u.role} account ${u.student_code || '@' + u.username} (${mode === 'removed' ? 'removed completely' : 'personal details erased; payment and training records kept'}).`, kind: 'alert', link: '#/audit', by: req.user.id }, c);
     return { mode, name: u.full_name };
   });
   res.json(out);

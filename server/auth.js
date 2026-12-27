@@ -64,6 +64,7 @@ const PERMS = {
   'attendance.clock':     ['admin', 'receptionist', 'instructor'],
   'attendance.view':      ['ceo', 'admin'],
   'system.manage':        ['developer'],
+  'accounts.delete':      ['developer', 'ceo'],
 };
 const permsFor = (role) => Object.keys(PERMS).filter((p) => PERMS[p].includes(role));
 const can = (user, perm) => !!user && (PERMS[perm] || []).includes(user.role);

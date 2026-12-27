@@ -11,7 +11,7 @@ export async function enquiries(ctx) {
   if (!ctx.isCurrent()) return;
   const rows = all.filter((e) => (status === 'open' ? ['new', 'contacted'].includes(e.status) : e.status === status));
   const count = (s) => all.filter((e) => (s === 'open' ? ['new', 'contacted'].includes(e.status) : e.status === s)).length;
-  const isCeo = S.me?.role === 'ceo';
+  const canEdit = ['ceo', 'admin'].includes(S.me?.role);
   const T = (k, l) => html`<a href="#/enquiries?status=${k}" class="${status === k ? 'on' : ''}">${l} (${count(k)})</a>`;
   const info = (e) => {
     const d = e.details || {};
@@ -33,7 +33,7 @@ export async function enquiries(ctx) {
         ${['new', 'contacted'].includes(e.status) ? html`<button class="btn sm primary" data-act="approve" data-id="${e.id}">${icon('check', 'sm')} Assign instructor &amp; approve</button>` : ''}
         <a class="btn sm" href="tel:${e.phone.replace(/[^\d+]/g, '')}">${icon('phone', 'sm')} ${e.phone}</a>
         ${e.email ? html`<a class="btn sm ghost" href="mailto:${e.email}">${icon('mail', 'sm')} Email</a>` : ''}
-        ${isCeo && e.self_registered && ['new', 'contacted'].includes(e.status) ? html`<button class="btn sm" data-act="edit" data-id="${e.id}">${icon('pen', 'sm')} Edit details</button>` : ''}
+        ${canEdit && e.self_registered && ['new', 'contacted'].includes(e.status) ? html`<button class="btn sm" data-act="edit" data-id="${e.id}">${icon('pen', 'sm')} Edit details</button>` : ''}
         ${['new', 'contacted'].includes(e.status) ? html`<button class="btn sm ghost" data-act="set" data-id="${e.id}" data-s="closed">Decline</button>` : ''}
         ${e.student_id ? html`<a class="btn sm ghost" href="#/students/${e.student_id}">${icon('user', 'sm')} View student</a>` : ''}
       </div>

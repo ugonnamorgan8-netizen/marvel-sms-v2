@@ -40,6 +40,7 @@ const ROUTES = [
   ['/audit', V('oversight', 'auditTrail'), 'Audit trail', 'audit.view'],
   ['/settings', V('settings', 'settings'), 'Settings'],
   ['/system', V('system', 'system'), 'System', 'system.manage'],
+  ['/delete-accounts', V('system', 'deleteAccountsPage'), 'Delete accounts', 'accounts.delete'],
   ['/profile', V('profile', 'profile'), 'My profile'],
 ];
 function match(path) {

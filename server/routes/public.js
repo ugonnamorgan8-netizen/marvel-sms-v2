@@ -102,9 +102,9 @@ router.post('/enquiries/:id/status', requirePerm('enquiries.manage'), h(async (r
   res.json({ ok: true });
 }));
 
-/** CEO corrects what a student typed on their registration before it is approved (username and password stay the student's). */
+/** The CEO or an admin corrects what a student typed on their registration before it is approved (username and password stay the student's). */
 router.put('/enquiries/:id', requirePerm('enquiries.manage'), h(async (req, res) => {
-  if (req.user.role !== 'ceo') throw forbidden('Only the CEO can edit a registration');
+  if (!['ceo', 'admin'].includes(req.user.role)) throw forbidden('Only the CEO or an admin can edit a registration');
   const eid = id(req.params.id);
   const b = req.body || {};
   const f = studentFields({ ...b, full_name: null, instructor_id: null, start_date: null, notes: null, license_class: null, dssp_ref: null }, { licenceRequired: true });

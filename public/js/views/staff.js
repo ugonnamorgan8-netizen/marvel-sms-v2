@@ -13,7 +13,7 @@ export async function list(ctx) {
   const canAdd = (CREATABLE[S.me.role] || []).length && can('staff.manage');
   ctx.el.innerHTML = String(html`
     <div class="page-head"><div><h1>${S.me.role === 'developer' ? 'Accounts' : 'Staff'}</h1><p>${rows.length} account${rows.length === 1 ? '' : 's'}</p></div>
-      ${canAdd ? html`<button class="btn primary" data-act="new">${icon('plus')} Add staff</button>` : ''}</div>${T}
+      <div class="row wrap" style="gap:8px">${S.me.role === 'ceo' ? html`<a class="btn danger" href="#/delete-accounts">${icon('trash')} Delete accounts</a>` : ''}${canAdd ? html`<button class="btn primary" data-act="new">${icon('plus')} Add staff</button>` : ''}</div></div>${T}
     <div class="card pad0">${table([
       { label: 'Name', primary: true, render: (u) => html`<div class="row">${avatar(u, 'sm')}<div><b>${u.full_name}</b><div class="tiny muted">@${u.username}</div></div></div>` },
       { label: 'Role', render: (u) => html`<span class="badge ${u.role === 'ceo' ? 'brand' : u.role === 'developer' ? 'warn' : 'info'}">${LABEL[u.role]}</span>` },

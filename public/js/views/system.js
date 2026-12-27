@@ -1,5 +1,5 @@
 import { html, icon, get, post, put, dateTime, ago, badge, table, field, modal, acts, forms, toast, num, cap, confirmBox, openDoc, progressBar } from '../core.js';
-import { can } from '../state.js';
+import { can, S } from '../state.js';
 
 export async function system(ctx) {
   const tab = ctx.query.tab || 'health';
@@ -69,7 +69,7 @@ const pinInput = (label, name) => field(label, name, { type: 'password', require
 export async function setDeletePin(isSet) {
   return modal({
     title: isSet ? 'Change delete PIN' : 'Create delete PIN',
-    body: html`<p class="small muted">This 4-digit PIN confirms every account deletion. Only you should know it. Your account password is needed to ${isSet ? 'change' : 'create'} it, and the CEO is told.</p>
+    body: html`<p class="small muted">This 4-digit PIN confirms every account deletion. Only you should know it. Your account password is needed to ${isSet ? 'change' : 'create'} it, and the ${S.me?.role === 'ceo' ? 'developer' : 'CEO'} is told.</p>
       ${field('Your account password', 'password', { type: 'password', required: true, attrs: 'autocomplete="current-password"' })}
       ${pinInput('New 4-digit PIN', 'pin')}${pinInput('Type the PIN again', 'pin_confirm')}`,
     submit: isSet ? 'Change PIN' : 'Create PIN',
@@ -113,8 +113,8 @@ async function accounts(ctx, head, T) {
       { label: 'Joined', render: (a) => dateTime(a.created_at) },
       { label: '', render: (a) => html`<button class="btn sm danger" data-act="del" data-id="${a.id}">${icon('trash', 'sm')} Delete</button>` },
     ], rows, { emptyMsg: q ? 'No matching accounts' : 'No accounts' })}</div>
-    <p class="tiny muted" style="margin-top:10px">Developer and CEO accounts can't be deleted here. Every deletion is in the audit trail and the CEO is notified.</p>`);
-  forms(ctx.el, { q: (d) => { location.hash = '#/system?tab=accounts' + (d.q ? '&q=' + encodeURIComponent(d.q) : ''); } });
+    <p class="tiny muted" style="margin-top:10px">Developer and CEO accounts can't be deleted here. Every deletion is in the audit trail and the ${S.me?.role === 'ceo' ? 'developer' : 'CEO'} is notified.</p>`);
+  forms(ctx.el, { q: (d) => { location.hash = (T ? '#/system?tab=accounts' : '#/delete-accounts') + (d.q ? (T ? '&q=' : '?q=') + encodeURIComponent(d.q) : ''); } });
   acts(ctx.el, {
     pin: async () => { if (await setDeletePin(pin.set)) ctx.reload(); },
     del: async (b) => {
@@ -123,4 +123,10 @@ async function accounts(ctx, head, T) {
       if (a && (await deleteAccount(a))) ctx.reload();
     },
   });
+}
+
+/** The CEO's page for deleting accounts (the developer uses System → Accounts). */
+export async function deleteAccountsPage(ctx) {
+  const head = html`<div class="page-head"><div><h1>Delete accounts</h1><p>Remove a student or staff account, or erase their personal details. Every deletion needs your 4-digit delete PIN.</p></div></div>`;
+  return accounts(ctx, head, '');
 }
