@@ -588,3 +588,37 @@ ALTER TABLE student_profiles ADD COLUMN IF NOT EXISTS dssp_enrolled_at timestamp
 ALTER TABLE student_profiles ADD COLUMN IF NOT EXISTS dssp_enrolled_by int REFERENCES users(id);
 ALTER TABLE student_profiles ADD COLUMN IF NOT EXISTS dssp_attempt_at timestamptz;
 ALTER TABLE student_profiles ADD COLUMN IF NOT EXISTS dssp_error text;
+
+-- ───── v3.10: account deletion by the developer, confirmed with a 4-digit delete PIN ─────
+ALTER TABLE users DROP CONSTRAINT IF EXISTS users_status_check;
+ALTER TABLE users ADD CONSTRAINT users_status_check CHECK (status IN ('active','suspended','deleted'));
+ALTER TABLE users ADD COLUMN IF NOT EXISTS deleted_at timestamptz;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS delete_pin_hash text;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS delete_pin_fails int NOT NULL DEFAULT 0;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS delete_pin_locked_until timestamptz;
+
+-- Full removal of an account that never left a record that must be kept (payments, charges, certificates,
+-- lessons, exams, sign-in history…). Runs with the owner's rights so the app role itself still has no DELETE.
+-- Any kept record makes it fail (foreign key or anti-fraud trigger), and the app then erases the person instead.
+CREATE OR REPLACE FUNCTION marvel_remove_account(uid int) RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM users WHERE id = uid AND role IN ('developer','ceo')) THEN
+    RAISE EXCEPTION 'protected account';
+  END IF;
+  DELETE FROM notification_reads WHERE user_id = uid OR notification_id IN (SELECT id FROM notifications WHERE target_user_id = uid);
+  DELETE FROM notifications WHERE target_user_id = uid;
+  UPDATE notifications SET created_by = NULL WHERE created_by = uid;
+  DELETE FROM daily_activity WHERE user_id = uid;
+  DELETE FROM push_subscriptions WHERE user_id = uid;
+  DELETE FROM password_resets WHERE user_id = uid;
+  DELETE FROM outbound_messages WHERE user_id = uid;
+  UPDATE enquiries SET handled_by = NULL WHERE handled_by = uid;
+  DELETE FROM enquiries WHERE student_id = uid;
+  UPDATE student_profiles SET passport_upload_id = NULL WHERE user_id = uid;
+  UPDATE users SET avatar_upload_id = NULL WHERE id = uid;
+  DELETE FROM student_profiles WHERE user_id = uid;
+  DELETE FROM uploads WHERE owner_id = uid;
+  DELETE FROM users WHERE id = uid;
+END $$;
+REVOKE ALL ON FUNCTION marvel_remove_account(int) FROM PUBLIC;

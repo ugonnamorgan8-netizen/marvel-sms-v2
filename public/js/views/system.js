@@ -3,7 +3,7 @@ import { can } from '../state.js';
 
 export async function system(ctx) {
   const tab = ctx.query.tab || 'health';
-  const T = html`<div class="tabs">${[['health', 'Health'], ['errors', 'Errors'], ['logins', 'Sign-ins'], ['activity', 'Daily activity']].map(([k, l]) => html`<a href="#/system?tab=${k}" class="${tab === k ? 'on' : ''}">${l}</a>`)}</div>`;
+  const T = html`<div class="tabs">${[['health', 'Health'], ['errors', 'Errors'], ['logins', 'Sign-ins'], ['activity', 'Daily activity'], ['accounts', 'Accounts']].map(([k, l]) => html`<a href="#/system?tab=${k}" class="${tab === k ? 'on' : ''}">${l}</a>`)}</div>`;
   const head = html`<div class="page-head"><div><h1>System</h1><p>Developer maintenance console. Your actions here are audited and visible to the CEO.</p></div></div>`;
   if (tab === 'errors') {
     const rows = await get('/system/errors');
@@ -23,6 +23,7 @@ export async function system(ctx) {
     ], rows)}</div>`);
     return;
   }
+  if (tab === 'accounts') return accounts(ctx, head, T);
   if (tab === 'activity') {
     const rows = await get('/system/activity');
     if (!ctx.isCurrent()) return;
@@ -59,5 +60,67 @@ export async function system(ctx) {
   acts(ctx.el, {
     backup: () => openDoc('/system/backup'),
     jobs: async () => { await post('/system/run-jobs'); toast('Daily jobs completed', 'ok'); ctx.reload(); },
+  });
+}
+
+// ───── Accounts: developer-only deletion, confirmed with the developer's 4-digit delete PIN ─────
+const pinInput = (label, name) => field(label, name, { type: 'password', required: true, attrs: 'inputmode="numeric" pattern="[0-9]{4}" maxlength="4" minlength="4" autocomplete="off"', placeholder: '••••' });
+
+export async function setDeletePin(isSet) {
+  return modal({
+    title: isSet ? 'Change delete PIN' : 'Create delete PIN',
+    body: html`<p class="small muted">This 4-digit PIN confirms every account deletion. Only you should know it. Your account password is needed to ${isSet ? 'change' : 'create'} it, and the CEO is told.</p>
+      ${field('Your account password', 'password', { type: 'password', required: true, attrs: 'autocomplete="current-password"' })}
+      ${pinInput('New 4-digit PIN', 'pin')}${pinInput('Type the PIN again', 'pin_confirm')}`,
+    submit: isSet ? 'Change PIN' : 'Create PIN',
+    onSubmit: async (d, _f, close) => { await post('/dev/delete-pin', d); toast(`Delete PIN ${isSet ? 'changed' : 'created'}`, 'ok'); close(true); },
+  });
+}
+
+export async function deleteAccount(a) {
+  const what = a.student_code ? `${a.full_name} (${a.student_code})` : `${a.full_name} (@${a.username})`;
+  return modal({
+    title: 'Delete account?',
+    tone: 'danger solid',
+    body: html`<p><b>${what}</b> · ${cap(a.role)}</p>
+      <div class="callout ${a.has_records ? 'warn' : 'bad'}">${icon('alert')}<div>${a.has_records
+        ? html`This account has fees, payments, lessons, a certificate or sign-in history. Those records are kept for the school's books, so the person's <b>name, phone, email, licence details and photos are erased</b> and the account can never sign in again.`
+        : html`This account has no fee, payment or training records. It will be <b>removed completely</b>.`} This cannot be undone.</div></div>
+      ${pinInput('Your 4-digit delete PIN', 'pin')}`,
+    submit: 'Delete account',
+    onSubmit: async (d, _f, close) => {
+      const r = await post(`/dev/accounts/${a.id}/delete`, d);
+      toast(r.mode === 'removed' ? 'Account removed completely' : 'Account deleted. Personal details erased, records kept.', 'ok');
+      close(true);
+    },
+  });
+}
+
+async function accounts(ctx, head, T) {
+  const q = ctx.query.q || '';
+  const [pin, rows] = await Promise.all([get('/dev/delete-pin', { fresh: true }), get('/dev/accounts' + (q ? '?q=' + encodeURIComponent(q) : ''), { fresh: true })]);
+  if (!ctx.isCurrent()) return;
+  ctx.el.innerHTML = String(html`${head}${T}
+    <div class="card row between wrap" style="gap:10px">
+      <div class="row" style="gap:10px">${icon('key')}<div><b>Delete PIN</b><div class="small muted">${pin.locked_until ? `Locked after wrong PINs until ${dateTime(pin.locked_until)}` : pin.set ? 'Set. Every deletion asks for it.' : 'Not set yet. Create one before you can delete accounts.'}</div></div></div>
+      <button class="btn sm ${pin.set ? '' : 'primary'}" data-act="pin">${pin.set ? 'Change PIN' : 'Create PIN'}</button>
+    </div>
+    <form class="row" data-form="q" style="margin:14px 0;gap:8px"><input class="input grow" name="q" value="${q}" placeholder="Search name, username or student ID"><button class="btn" type="submit">${icon('search')}</button></form>
+    <div class="card pad0">${table([
+      { label: 'Account', primary: true, render: (a) => html`<b>${a.full_name}</b> <span class="tiny muted">${a.student_code || '@' + a.username}</span>` },
+      { label: 'Role', render: (a) => cap(a.role) },
+      { label: 'Status', render: (a) => badge(a.status, cap(a.status)) },
+      { label: 'Joined', render: (a) => dateTime(a.created_at) },
+      { label: '', render: (a) => html`<button class="btn sm danger" data-act="del" data-id="${a.id}">${icon('trash', 'sm')} Delete</button>` },
+    ], rows, { emptyMsg: q ? 'No matching accounts' : 'No accounts' })}</div>
+    <p class="tiny muted" style="margin-top:10px">Developer and CEO accounts can't be deleted here. Every deletion is in the audit trail and the CEO is notified.</p>`);
+  forms(ctx.el, { q: (d) => { location.hash = '#/system?tab=accounts' + (d.q ? '&q=' + encodeURIComponent(d.q) : ''); } });
+  acts(ctx.el, {
+    pin: async () => { if (await setDeletePin(pin.set)) ctx.reload(); },
+    del: async (b) => {
+      if (!pin.set) { if (await setDeletePin(false)) ctx.reload(); return; }
+      const a = rows.find((r) => String(r.id) === b.dataset.id);
+      if (a && (await deleteAccount(a))) ctx.reload();
+    },
   });
 }

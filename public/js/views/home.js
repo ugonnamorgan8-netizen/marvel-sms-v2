@@ -319,6 +319,7 @@ function developer(ctx, d) {
     </div>
     <div class="card"><div class="card-head"><h3>${icon('database')} Neon storage</h3><span class="small muted">${(h.db_bytes / 1048576).toFixed(1)} MB of ${h.db_limit_bytes / 1048576} MB</span></div>
       ${progressBar(pct, pct < 70 ? 'ok' : '')}<p class="small muted" style="margin-top:8px">Last daily jobs run: ${h.last_daily_run || 'never'} · ${num(h.audit_entries)} audit entries</p></div>
+    <div class="card row between wrap" style="gap:10px"><div class="row" style="gap:10px">${icon('trash')}<div><b>Delete an account</b><div class="small muted">Remove a user or erase their personal details. Confirmed with your 4-digit delete PIN.</div></div></div><a class="btn sm danger" href="#/system?tab=accounts">${icon('users', 'sm')} Manage accounts</a></div>
     <div class="card pad0"><div class="card-head" style="padding:14px 16px 0"><h3>Recent errors</h3><a class="small" href="#/system">All</a></div>
       <div class="list">${d.errors.length ? d.errors.map((e) => html`<div class="item"><div class="lead bad">${icon('alert')}</div><div class="grow"><div class="t small ellipsis">${e.message}</div><div class="s tiny">${e.method} ${e.path} · ${ago(e.at)}</div></div></div>`) : empty('No errors', 'Everything is running smoothly.', 'check2')}</div></div>
   </div>`);

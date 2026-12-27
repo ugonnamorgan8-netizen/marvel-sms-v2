@@ -23,7 +23,8 @@ function grantsSql(app) {
     GRANT SELECT, INSERT, UPDATE ON ALL TABLES IN SCHEMA public TO ${r};
     REVOKE UPDATE ON audit_log, login_events FROM ${r};
     GRANT DELETE ON idempotency_keys, rate_limits TO ${r};
-    GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO ${r};`;
+    GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO ${r};
+    GRANT EXECUTE ON FUNCTION marvel_remove_account(int) TO ${r};`;
 }
 
 async function migrate({ quiet = false } = {}) {

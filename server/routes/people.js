@@ -318,7 +318,7 @@ router.get('/staff', requirePerm('staff.view', 'students.manage', 'sessions.sche
             (SELECT count(*) FROM student_profiles sp WHERE sp.instructor_id = u.id AND sp.training_status IN ('enrolled','in_training')) AS active_students
        FROM users u
        LEFT JOIN staff_attendance a ON a.user_id = u.id AND a.day = (now() AT TIME ZONE $1)::date
-      WHERE u.role <> 'student' ${req.user.role === 'developer' ? '' : "AND u.role <> 'developer'"}
+      WHERE u.role <> 'student' AND u.status <> 'deleted' ${req.user.role === 'developer' ? '' : "AND u.role <> 'developer'"}
       ORDER BY array_position(ARRAY['developer','ceo','admin','receptionist','instructor'], u.role), u.full_name`, [db.TZ]);
   res.json(full ? rows : rows.filter((r) => r.role === 'instructor' && r.status === 'active')
     .map(({ id, full_name, role, active_students }) => ({ id, full_name, role, active_students })));

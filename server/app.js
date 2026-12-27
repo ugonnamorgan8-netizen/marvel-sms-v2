@@ -124,6 +124,7 @@ api.use(require('./routes/finance').router);
 api.use(require('./routes/training').router);
 api.use(require('./routes/academy').router);
 api.use(require('./routes/insights').router);
+api.use(require('./routes/accounts').router);
 api.use(require('./routes/public').router);
 api.use(require('./routes/bankfeed').router);
 api.use((req, _res, next) => next(new HttpError(404, 'Not found')));

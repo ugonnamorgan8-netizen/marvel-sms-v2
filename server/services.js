@@ -98,7 +98,7 @@ async function studentSummaries(whereSql = 'TRUE', params = []) {
        LEFT JOIN users i ON i.id = sp.instructor_id
        LEFT JOIN student_balances b ON b.student_id = u.id
        LEFT JOIN certificates cert ON cert.student_id = u.id
-      WHERE u.role = 'student' AND ${whereSql}
+      WHERE u.role = 'student' AND u.status <> 'deleted' AND ${whereSql}
       ORDER BY u.full_name`,
     params
   );

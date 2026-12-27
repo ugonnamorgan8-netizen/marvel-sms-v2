@@ -65,7 +65,7 @@ async function receptionist(u) {
     db.one(`SELECT count(*) AS n, COALESCE(sum(amount),0) AS total FROM payments WHERE submitted_by=$1 AND ${LOCAL_DAY('created_at')} = ${TODAY}`, [u.id]),
     db.one(`SELECT count(*) FILTER (WHERE sp.training_status IN ('enrolled','in_training')) AS active,
                    count(*) FILTER (WHERE ${LOCAL_DAY('u.created_at')} = ${TODAY}) AS new_today
-              FROM users u JOIN student_profiles sp ON sp.user_id=u.id`),
+              FROM users u JOIN student_profiles sp ON sp.user_id=u.id WHERE u.status <> 'deleted'`),
     attendance(u.id),
     db.one(`SELECT count(*)::int AS n, COALESCE(sum(amount),0) AS total FROM bank_alerts WHERE status='unmatched'`),
     db.one(`SELECT count(*)::int AS n FROM certificates WHERE status='pending'`),
