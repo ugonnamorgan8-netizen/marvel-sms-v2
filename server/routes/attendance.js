@@ -260,7 +260,14 @@ async function tick(force = false) {
   }
   return due.length;
 }
-const tickMiddleware = (_req, _res, next) => { if (Date.now() - lastTick >= 60_000) tick().catch((e) => console.error('[attendance] tick failed', e.message)); next(); };
+const tickMiddleware = (_req, _res, next) => {
+  if (Date.now() - lastTick >= 60_000) {
+    const p = tick().catch((e) => console.error('[attendance] tick failed', e.message));
+    // Serverless: keep the instance awake until the tick finishes (a frozen instance would time out its DB connection).
+    if (process.env.VERCEL) { try { require('@vercel/functions').waitUntil(p); } catch { /* not on Vercel */ } }
+  }
+  next();
+};
 
 /** For the daily job: yesterday's attendance problems, sent to the CEO in one message. */
 async function dailySummary(day) {
