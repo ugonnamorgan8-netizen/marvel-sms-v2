@@ -1,7 +1,7 @@
 // Online registrations: the student filled in the whole form themselves. The office assigns an instructor and approves.
-import { html, icon, get, post, dateTime, ago, badge, acts, toast, empty, cap, modal, field, todayISO, showCredentials } from '../core.js';
-import { go } from '../state.js';
-import { licenceView } from '../licence.js';
+import { html, icon, get, post, put, dateTime, ago, badge, acts, toast, empty, cap, modal, field, todayISO, showCredentials } from '../core.js';
+import { go, S } from '../state.js';
+import { licenceView, licenceSection } from '../licence.js';
 
 const TX = { automatic: 'Automatic', manual: 'Manual', both: 'Automatic + manual' };
 
@@ -11,6 +11,7 @@ export async function enquiries(ctx) {
   if (!ctx.isCurrent()) return;
   const rows = all.filter((e) => (status === 'open' ? ['new', 'contacted'].includes(e.status) : e.status === status));
   const count = (s) => all.filter((e) => (s === 'open' ? ['new', 'contacted'].includes(e.status) : e.status === s)).length;
+  const isCeo = S.me?.role === 'ceo';
   const T = (k, l) => html`<a href="#/enquiries?status=${k}" class="${status === k ? 'on' : ''}">${l} (${count(k)})</a>`;
   const info = (e) => {
     const d = e.details || {};
@@ -32,12 +33,31 @@ export async function enquiries(ctx) {
         ${['new', 'contacted'].includes(e.status) ? html`<button class="btn sm primary" data-act="approve" data-id="${e.id}">${icon('check', 'sm')} Assign instructor &amp; approve</button>` : ''}
         <a class="btn sm" href="tel:${e.phone.replace(/[^\d+]/g, '')}">${icon('phone', 'sm')} ${e.phone}</a>
         ${e.email ? html`<a class="btn sm ghost" href="mailto:${e.email}">${icon('mail', 'sm')} Email</a>` : ''}
+        ${isCeo && e.self_registered && ['new', 'contacted'].includes(e.status) ? html`<button class="btn sm" data-act="edit" data-id="${e.id}">${icon('pen', 'sm')} Edit details</button>` : ''}
         ${['new', 'contacted'].includes(e.status) ? html`<button class="btn sm ghost" data-act="set" data-id="${e.id}" data-s="closed">Decline</button>` : ''}
         ${e.student_id ? html`<a class="btn sm ghost" href="#/students/${e.student_id}">${icon('user', 'sm')} View student</a>` : ''}
       </div>
       ${e.handled_by_name ? html`<div class="tiny muted">Handled by ${e.handled_by_name} · ${dateTime(e.updated_at)}</div>` : ''}
     </div>`)}</div>` : empty(status === 'open' ? 'No registrations waiting' : 'Nothing here', status === 'open' ? 'New student registrations from the sign-in page appear here.' : '', 'inbox')}`);
   acts(ctx.el, {
+    edit: async (t) => {
+      const e = all.find((x) => x.id === +t.dataset.id);
+      const d = e.details || {};
+      const active = (await get('/courses')).filter((c) => c.active);
+      const s = { ...d, full_name: e.full_name, phone: e.phone, email: e.email };
+      const ok = await modal({
+        title: `Edit registration: ${e.full_name}`, submit: 'Save changes', wide: true,
+        body: html`<div class="form">
+          <p class="small muted">Correct anything the student typed. Their username (“${e.username}”) and password stay as they chose.</p>
+          <div class="two">${field('Course', 'course_id', { type: 'select', required: true, value: e.course_id, options: [['', 'Select course'], ...active.map((c) => [c.id, c.name])] })}
+          ${field('Transmission', 'transmission', { type: 'select', value: ['automatic', 'manual'].includes(e.transmission) ? e.transmission : '', options: [['', 'Both (1 Month course)'], ['automatic', 'Automatic'], ['manual', 'Manual']], hint: 'Needed for the 2 Weeks Refresher' })}</div>
+          ${field('Preferred time', 'preferred', { type: 'select', value: e.preferred || 'any', options: [['any', 'Any time'], ['morning', 'Morning'], ['afternoon', 'Afternoon'], ['weekend', 'Weekend']] })}
+          ${licenceSection(s, { required: true })}
+        </div>`,
+        onSubmit: async (data, _f, close) => { await put(`/enquiries/${e.id}`, data, { noQueue: true }); close(true); },
+      });
+      if (ok) { toast('Registration updated', 'ok'); ctx.reload(); }
+    },
     set: async (t) => { await post(`/enquiries/${t.dataset.id}/status`, { status: t.dataset.s }); toast('Updated', 'ok'); ctx.reload(); },
     approve: async (t) => {
       const e = all.find((x) => x.id === +t.dataset.id);

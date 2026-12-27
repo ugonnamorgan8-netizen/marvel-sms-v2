@@ -8,7 +8,7 @@ const audit = require('../audit');
 const { requirePerm } = require('../auth');
 const { notify, getSettings } = require('../services');
 const bcrypt = require('bcryptjs');
-const { h, str, id, oneOf, bad, notFound, ipOf, date, tempPassword, email: emailOk } = require('../util');
+const { h, str, id, oneOf, bad, forbidden, notFound, ipOf, date, tempPassword, email: emailOk } = require('../util');
 const { studentFields, createStudent } = require('./people');
 const { validatePassword } = require('./auth');
 
@@ -99,6 +99,41 @@ router.post('/enquiries/:id/status', requirePerm('enquiries.manage'), h(async (r
     [eid, status, req.user.id, student_id]);
   if (!r) throw notFound('Enquiry');
   await audit.log(req, `enquiry.${status}`, 'enquiry', eid, { student_id });
+  res.json({ ok: true });
+}));
+
+/** CEO corrects what a student typed on their registration before it is approved (username and password stay the student's). */
+router.put('/enquiries/:id', requirePerm('enquiries.manage'), h(async (req, res) => {
+  if (req.user.role !== 'ceo') throw forbidden('Only the CEO can edit a registration');
+  const eid = id(req.params.id);
+  const b = req.body || {};
+  const f = studentFields({ ...b, full_name: null, instructor_id: null, start_date: null, notes: null, license_class: null, dssp_ref: null }, { licenceRequired: true });
+  if (!f.gender) throw bad('Gender is required');
+  if (!f.dob) throw bad('Date of birth is required');
+  if (!f.address) throw bad('Contact address is required');
+  if (!f.email) throw bad('Email address is required');
+  if (!f.next_of_kin_phone) throw bad('Next of kin number is required');
+  const phone = str(b.phone, 'Phone', { required: true, max: 30 });
+  if (!/^\+?[\d\s()-]{7,20}$/.test(phone)) throw bad('Enter a valid phone number');
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(f.email)) throw bad('Enter a valid email address');
+  if (!f.course_id) throw bad('Choose a course');
+  const course = await db.one('SELECT * FROM courses WHERE id=$1 AND active', [f.course_id]);
+  if (!course) throw bad('Choose a course from the list');
+  const transmission = course.transmission_mode === 'both' ? 'both' : oneOf(b.transmission, 'Transmission', ['automatic', 'manual'], { required: true });
+  const preferred = b.preferred ? oneOf(b.preferred, 'Preferred time', ['morning', 'afternoon', 'weekend', 'any']) : null;
+  await db.tx(async (c) => {
+    const e = await c.one('SELECT * FROM enquiries WHERE id=$1 FOR UPDATE', [eid]);
+    if (!e) throw notFound('Registration');
+    if (!['new', 'contacted'].includes(e.status)) throw bad('This registration has already been handled. Edit the student instead.');
+    const details = { ...(e.details || {}), certificate_name: f.certificate_name, gender: f.gender, dob: f.dob, address: f.address, next_of_kin: f.next_of_kin ?? e.details?.next_of_kin ?? null, next_of_kin_phone: f.next_of_kin_phone, licence: f.licence };
+    await c.query('UPDATE enquiries SET full_name=$2, phone=$3, email=$4, course_id=$5, transmission=$6, preferred=COALESCE($7, preferred), details=$8, updated_at=now() WHERE id=$1',
+      [eid, f.full_name, phone, f.email, f.course_id, transmission, preferred, details]);
+    const before = { full_name: e.full_name, phone: e.phone, email: e.email, course_id: e.course_id, transmission: e.transmission, ...(e.details || {}), ...(e.details?.licence || {}) };
+    const after = { full_name: f.full_name, phone, email: f.email, course_id: f.course_id, transmission, ...details, ...(f.licence || {}) };
+    const changed = {};
+    for (const k of Object.keys(after)) if (k !== 'licence' && String(after[k] ?? '') !== String(before[k] ?? '')) changed[k] = { from: before[k] ?? null, to: after[k] ?? null };
+    await audit.log(req, 'enquiry.edited', 'enquiry', eid, changed, c);
+  });
   res.json({ ok: true });
 }));
 
