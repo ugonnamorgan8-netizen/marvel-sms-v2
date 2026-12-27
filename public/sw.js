@@ -1,5 +1,5 @@
 // Marvel SMS service worker — offline app shell + last-seen data for read-only offline use.
-const VERSION = 'v3.4.2';
+const VERSION = 'v3.5.0';
 const SHELL = `marvel-shell-${VERSION}`;
 const API = 'marvel-api';
 const ASSETS = [

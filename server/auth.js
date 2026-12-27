@@ -52,6 +52,7 @@ const PERMS = {
   'certificates.approve': ['ceo', 'admin', 'receptionist', 'developer'],
   'certificates.design':  ['ceo', 'developer'],
   'enquiries.manage':     ['ceo', 'admin', 'receptionist'],
+  'dssp.enrol':           ['ceo', 'admin'],
   'notifications.send':   ['ceo', 'admin', 'receptionist', 'instructor', 'developer'],
   'reports.view':         ['ceo', 'admin'],
   'approvals.decide':     ['ceo'],

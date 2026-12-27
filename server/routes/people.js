@@ -68,6 +68,66 @@ router.get('/students/me', h(async (req, res) => {
   res.json(d);
 }));
 
+// ───── Enrolment on the FRSC DSSP portal (CEO and admins only) ─────
+const dssp = require('../dssp');
+const DSSP_NOTE = "DSSP (Driver's Skill Standardisation Programme) is FRSC's official record of your driving-school training. "
+  + "Being enrolled means your lessons count officially, and it's required before you can get your driver's licence.";
+
+/** Before enrolling: what's missing, and what DSSP offers (courses, licence types). Signs in to DSSP live. */
+router.get('/students/:id/dssp', requirePerm('dssp.enrol'), h(async (req, res) => {
+  const sid = id(req.params.id);
+  const d = await studentDetail(sid);
+  const st = d.student;
+  const local = dssp.buildFields(st, { course_id: 'x', licence_type_id: 'x' }).missing;
+  if (st.dssp_status === 'enrolled') return res.json({ status: 'enrolled', trainee_id: st.dssp_trainee_id, missing: [] });
+  try {
+    const live = await dssp.prepare(st);
+    res.json({ status: st.dssp_status, missing: local, ...live, license_class: st.license_class });
+  } catch (e) {
+    if (e instanceof dssp.DsspError) return res.status(502).json({ error: e.message });
+    throw e;
+  }
+}));
+
+router.post('/students/:id/dssp/enrol', requirePerm('dssp.enrol'), h(async (req, res) => {
+  const sid = id(req.params.id);
+  const choices = {
+    course_id: str(req.body.course_id, 'DSSP course', { required: true, max: 10 }),
+    licence_type_id: str(req.body.licence_type_id, 'Licence type', { required: true, max: 10 }),
+    nin: str(req.body.nin, 'NIN', { max: 11 }), tin: str(req.body.tin, 'TIN', { max: 20 }),
+  };
+  if (choices.nin && !/^\d{11}$/.test(choices.nin)) throw bad('NIN must be 11 digits');
+  // One enrolment at a time per student: a double tap or a second admin can never enrol twice.
+  const claim = await db.one(
+    `UPDATE student_profiles SET dssp_status='enrolling', dssp_attempt_at=now(), dssp_error=NULL
+      WHERE user_id=$1 AND (dssp_status IS NULL OR dssp_status='failed' OR (dssp_status='enrolling' AND dssp_attempt_at < now() - interval '3 minutes'))
+      RETURNING user_id`, [sid]);
+  if (!claim) {
+    const cur = await db.one('SELECT dssp_status FROM student_profiles WHERE user_id=$1', [sid]);
+    if (!cur) throw notFound('Student');
+    throw bad(cur.dssp_status === 'enrolled' ? 'This student is already enrolled on DSSP' : 'An enrolment for this student is already in progress. Wait a minute and refresh.');
+  }
+  const st = (await studentDetail(sid)).student;
+  try {
+    const r = await dssp.enrol(st, choices);
+    const lt = req.body.licence_type_label ? str(req.body.licence_type_label, 'Licence type', { max: 5 }) : null;
+    await db.tx(async (c) => {
+      await c.query(`UPDATE student_profiles SET dssp_status='enrolled', dssp_trainee_id=$2, dssp_enrolled_at=now(), dssp_enrolled_by=$3,
+                       dssp_ref=COALESCE(NULLIF(dssp_ref,''), $2), license_class=COALESCE(NULLIF(license_class,''), $4) WHERE user_id=$1`,
+        [sid, r.trainee_id, req.user.id, lt]);
+      await audit.log(req, 'student.dssp_enrolled', 'student', sid, { trainee_id: r.trainee_id, already_on_portal: r.already, course_id: choices.course_id }, c);
+      await notify({ user: sid }, { title: "You're enrolled on DSSP", body: DSSP_NOTE, kind: 'dssp', link: '#/' }, c);
+    });
+    res.json({ ok: true, trainee_id: r.trainee_id, already: r.already });
+  } catch (e) {
+    const msg = e instanceof dssp.DsspError ? e.message : 'Something went wrong while enrolling on DSSP.';
+    await db.query(`UPDATE student_profiles SET dssp_status='failed', dssp_error=$2 WHERE user_id=$1`, [sid, [msg, ...(e.details || [])].join(' · ').slice(0, 1000)]);
+    await audit.log(req, 'student.dssp_failed', 'student', sid, { error: msg, details: e.details || null });
+    if (!(e instanceof dssp.DsspError)) console.error('[dssp] enrol failed', e);
+    res.status(e instanceof dssp.DsspError ? 422 : 500).json({ error: msg, details: e.details || [] });
+  }
+}));
+
 /** The student uploads their passport photograph after registration (needed for the licence). */
 router.post('/students/me/passport', h(async (req, res) => {
   if (req.user.role !== 'student') throw forbidden();

@@ -577,3 +577,14 @@ END $$;
 -- ───── v3.7: details needed to register each student for a driver's licence (required for everyone) ─────
 ALTER TABLE student_profiles ADD COLUMN IF NOT EXISTS licence jsonb;
 ALTER TABLE student_profiles ADD COLUMN IF NOT EXISTS passport_upload_id int REFERENCES uploads(id);
+
+-- ───── v3.9: enrolment on the FRSC DSSP portal (CEO/admin button) ─────
+ALTER TABLE student_profiles ADD COLUMN IF NOT EXISTS dssp_status text;
+DO $$ BEGIN
+  ALTER TABLE student_profiles ADD CONSTRAINT sp_dssp_status_chk CHECK (dssp_status IN ('enrolling','enrolled','failed'));
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+ALTER TABLE student_profiles ADD COLUMN IF NOT EXISTS dssp_trainee_id text;
+ALTER TABLE student_profiles ADD COLUMN IF NOT EXISTS dssp_enrolled_at timestamptz;
+ALTER TABLE student_profiles ADD COLUMN IF NOT EXISTS dssp_enrolled_by int REFERENCES users(id);
+ALTER TABLE student_profiles ADD COLUMN IF NOT EXISTS dssp_attempt_at timestamptz;
+ALTER TABLE student_profiles ADD COLUMN IF NOT EXISTS dssp_error text;

@@ -120,6 +120,7 @@ export async function api(path, { method = 'GET', body, quiet = false, fresh = f
       return { queued: true };
     }
     const err = new ApiError(res.status, data.error || `Request failed (${res.status})`);
+    if (Array.isArray(data.details)) err.details = data.details;
     if (res.status === 401 && !quiet) window.dispatchEvent(new CustomEvent('auth:lost'));
     if (res.status === 428) window.dispatchEvent(new CustomEvent('auth:must-change'));
     if (res.status === 503) window.dispatchEvent(new CustomEvent('app:maintenance', { detail: err.message }));

@@ -147,14 +147,20 @@ function student(ctx, d) {
 /** First sign-in after the office approves a self-registration: a one-time "you're approved" pop-up. */
 async function approvedPopup(ctx) {
   const list = await get('/notifications', { fresh: true, quiet: true }).catch(() => []);
-  const n = list.find((x) => x.kind === 'approved' && !x.read);
+  // Oldest first, so "approved" comes before "enrolled on DSSP" if both are waiting.
+  const n = list.filter((x) => ['approved', 'dssp'].includes(x.kind) && !x.read && !shownNotices.has(x.id)).pop();
   if (!n || approvedShowing) return;
   // A new student may get the first-run tour at the same moment: show this once the tour or any dialog is closed.
   for (let i = 0; i < 600 && document.querySelector('.overlay, .tour'); i++) await new Promise((r) => setTimeout(r, 1000));
   if (!ctx.isCurrent() || approvedShowing || document.querySelector('.overlay, .tour')) return;
   approvedShowing = true;
+  shownNotices.add(n.id); // never twice, even if the page redraws while it is open
   // Marked read only once the student has seen and closed it, so a reload or re-draw can never swallow it.
-  await modal({
+  await modal(n.kind === 'dssp' ? {
+    title: "✅ You're enrolled on DSSP", submit: 'Got it',
+    body: html`<div class="stack tight"><p class="small">${n.body}</p></div>`,
+    onSubmit: (_d, _f, close) => close(true),
+  } : {
     title: '🎉 You\'re approved!', submit: 'Get started',
     body: html`<div class="stack tight"><p><b>${n.title}.</b></p><p class="small">${n.body}</p>
       <p class="small muted">Next: make your first payment from <b>Payments</b>, and upload your passport photograph for your driver's licence.</p></div>`,
@@ -162,8 +168,10 @@ async function approvedPopup(ctx) {
   });
   approvedShowing = false;
   await post('/notifications/read', { ids: [n.id] }, { noQueue: true }).catch(() => {});
+  if (ctx.isCurrent()) approvedPopup(ctx); // another notice may be waiting
 }
 let approvedShowing = false;
+const shownNotices = new Set();
 
 // ═════════ Instructor ═════════
 function instructor(ctx, d) {

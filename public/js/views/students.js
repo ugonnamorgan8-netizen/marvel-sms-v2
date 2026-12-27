@@ -87,6 +87,7 @@ export async function detail(ctx) {
       <div class="row wrap">
         ${manage ? html`<button class="btn sm" data-act="edit">${icon('settings')} Edit</button>` : ''}
         <button class="btn sm" data-act="statement">${icon('file')} Statement</button>
+        ${can('dssp.enrol') ? (s.dssp_status === 'enrolled' ? html`<span class="badge ok">${icon('badgecheck', 'sm')} On DSSP</span>` : html`<button class="btn sm primary" data-act="dssp">${icon('send')} Enrol on DSSP</button>`) : ''}
         ${manage ? html`<button class="btn sm" data-act="more">${icon('menu')} More</button>` : ''}
         ${can('notifications.send') ? html`<button class="btn sm" data-act="msg">${icon('send')} Message</button>` : ''}
       </div></div></div>
@@ -100,6 +101,7 @@ export async function detail(ctx) {
         onSubmit: async (data, _f, close) => { await put(`/students/${sid}`, data); toast('Saved', 'ok'); close(); ctx.reload(); } });
     },
     statement: () => openDoc(`/reports/statement/${sid}.pdf`),
+    dssp: async () => { if (await enrolOnDssp(s)) ctx.reload(); },
     msg: async () => { const { compose } = await import('./inbox.js'); compose({ audience: 'user', target_user_id: sid, name: s.full_name }); },
     more: () => modal({
       title: 'Student actions', body: html`<div class="stack tight">
@@ -150,13 +152,58 @@ function overview(d) {
       <div class="row wrap" style="gap:16px;align-items:flex-start">
         ${s.passport_upload_id ? html`<a href="/api/uploads/${s.passport_upload_id}" target="_blank" rel="noopener"><img src="/api/uploads/${s.passport_upload_id}" alt="Passport photograph" class="passport"></a>`
           : html`<div class="passport empty small muted">No passport photo yet. The student uploads it from their home page.</div>`}
-        <div class="grow">${licenceView(s)}</div></div></div>
+        <div class="grow">${licenceView(s)}</div></div>
+      ${s.dssp_status === 'enrolled' ? html`<div class="callout ok small" style="margin-top:12px">${icon('badgecheck')}<div>Enrolled on DSSP${s.dssp_trainee_id ? html` · trainee ID <b>${s.dssp_trainee_id}</b>` : ''} · ${dateF(s.dssp_enrolled_at)}${s.dssp_enrolled_by_name ? ` by ${s.dssp_enrolled_by_name}` : ''}</div></div>`
+        : s.dssp_status === 'failed' && can('dssp.enrol') ? html`<div class="callout warn small" style="margin-top:12px">${icon('alert')}<div><b>Last DSSP enrolment failed.</b> ${s.dssp_error || ''}</div></div>` : ''}</div>
     <div class="card"><div class="card-head"><h3>Profile</h3></div><div class="kv k3">
       ${[['Instructor', s.instructor_name], ['Start date', dateF(s.start_date)], ['Expected end', dateF(s.expected_end_date)], ['Email', s.email], ['Gender', cap(s.gender)], ['Date of birth', dateF(s.dob)],
         ['Address', s.address], ['Next of kin', [s.next_of_kin, s.next_of_kin_phone].filter(Boolean).join(' · ')], ['Licence class', s.license_class], ['DSSP / FRSC ref', s.dssp_ref], ['Certificate name', s.certificate_name], ['Registered', dateF(s.created_at)]]
         .map(([k, v]) => html`<div><span>${k}</span><b>${v || '—'}</b></div>`)}</div>
       ${s.notes ? html`<div class="divider" style="margin:14px 0"></div><p class="small muted">${s.notes}</p>` : ''}</div>
   </div>`;
+}
+
+/** CEO/admin: enrol the student on the FRSC DSSP portal with the details they gave at registration. */
+async function enrolOnDssp(s) {
+  const sid = s.id;
+  let info;
+  try { info = await get(`/students/${sid}/dssp`, { fresh: true }); }
+  catch (e) { toast(e.message, 'bad'); return false; }
+  if (info.status === 'enrolled') { toast('Already enrolled on DSSP', 'ok'); return true; }
+  if (info.missing.length) {
+    await modal({
+      title: 'Fix these before enrolling on DSSP', submit: 'Edit student',
+      body: html`<div class="stack tight"><p class="small">DSSP needs every licence detail. These are missing or not in the format DSSP accepts:</p>
+        <ul class="small">${info.missing.map((m) => html`<li>${m}</li>`)}</ul>
+        <p class="small muted">Tap <b>Edit student</b>, fill them in, then try again.</p></div>`,
+      onSubmit: (_d, _f, close) => { close(true); document.querySelector('[data-act="edit"]')?.click(); },
+    });
+    return false;
+  }
+  const pickLt = (info.licenceTypes.find((t) => t.text === (s.license_class || 'B')) || info.licenceTypes.find((t) => t.text === 'B') || {}).value;
+  const pickCourse = (info.courses.find((c) => /learner driver/i.test(c.text)) || info.courses[0] || {}).value;
+  return modal({
+    title: 'Enrol on DSSP', submit: info.existing_trainee_id ? 'Link DSSP record' : 'Enrol now', wide: true,
+    body: html`<div class="form">
+      ${info.existing_trainee_id ? html`<div class="callout small">${icon('info')}<div>This student is <b>already on DSSP</b> (trainee ID ${info.existing_trainee_id}). Continuing links that record here; nothing new is submitted.</div></div>`
+        : html`<p class="small muted">${s.full_name}'s registration details are sent to the FRSC DSSP portal under the school's account. The student is notified once it succeeds.</p>`}
+      <div class="two">${field('DSSP course', 'course_id', { type: 'select', required: true, value: pickCourse, options: info.courses.map((c) => [c.value, c.text]) })}
+      ${field('Licence type', 'licence_type_id', { type: 'select', required: true, value: pickLt, options: info.licenceTypes.map((t) => [t.value, t.text]), hint: 'B for a private car.' })}</div>
+      <div class="two">${field('NIN (optional)', 'nin', { attrs: 'inputmode="numeric" maxlength="11" pattern="\\d{11}"' })}${field('TIN (optional)', 'tin' )}</div>
+      <details class="lic-details"><summary class="small"><b>Details that will be sent</b></summary>${licenceView(s)}</details>
+      <div id="dssp-err"></div>
+    </div>`,
+    onSubmit: async (d, f, close) => {
+      d.licence_type_label = info.licenceTypes.find((t) => t.value === d.licence_type_id)?.text;
+      try {
+        const r = await post(`/students/${sid}/dssp/enrol`, d, { noQueue: true });
+        toast(r.already ? 'Linked to the existing DSSP record' : `Enrolled on DSSP${r.trainee_id ? ' · trainee ID ' + r.trainee_id : ''}. The student has been notified.`, 'ok');
+        close(true);
+      } catch (e) {
+        f.querySelector('#dssp-err').innerHTML = String(html`<div class="callout bad small">${icon('alert')}<div><b>${e.message}</b>${e.details?.length ? html`<ul>${e.details.map((x) => html`<li>${x}</li>`)}</ul>` : ''}</div></div>`);
+      }
+    },
+  });
 }
 
 function lessons(d) {

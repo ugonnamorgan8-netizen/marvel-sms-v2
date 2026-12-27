@@ -1,10 +1,18 @@
 // Details needed to register a student for a driver's licence. Everyone fills them in at registration,
 // whether or not they pay for the licence straight away. Shared by the public form and the office form.
 import { html, field, icon, cap } from './core.js';
+import { PLACES, lgasOf } from './places.js';
 
-export const STATES = ['Abia', 'Adamawa', 'Akwa Ibom', 'Anambra', 'Bauchi', 'Bayelsa', 'Benue', 'Borno', 'Cross River', 'Delta', 'Ebonyi', 'Edo', 'Ekiti', 'Enugu',
-  'FCT Abuja', 'Gombe', 'Imo', 'Jigawa', 'Kaduna', 'Kano', 'Katsina', 'Kebbi', 'Kogi', 'Kwara', 'Lagos', 'Nasarawa', 'Niger', 'Ogun', 'Ondo', 'Osun', 'Oyo',
-  'Plateau', 'Rivers', 'Sokoto', 'Taraba', 'Yobe', 'Zamfara', 'Not Nigerian'];
+export const STATES = PLACES.map((p) => p[0]);
+const lgaOptions = (state) => [['', state ? 'Select LGA' : 'Choose the state first'], ...lgasOf(state).map((l) => [l, l])];
+
+// The LGA list follows the chosen state of origin (lists are exactly DSSP's, so enrolment matches).
+document.addEventListener('change', (e) => {
+  const st = e.target.closest?.('.lic-sec select[name="state_of_origin"]');
+  if (!st) return;
+  const lga = st.closest('.lic-sec').querySelector('select[name="lga"]');
+  lga.innerHTML = lgaOptions(st.value).map(([v, l]) => `<option value="${v.replace(/"/g, '&quot;')}">${l}</option>`).join('');
+});
 const BLOOD = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'];
 const YN = [['', 'Select'], ['no', 'No'], ['yes', 'Yes']];
 
@@ -31,17 +39,18 @@ export function licenceSection(s = {}, { required = true, contact = true } = {})
     <div class="two">${field('Gender', 'gender', { type: 'select', required: r, value: s.gender, options: [['', 'Select'], ['male', 'Male'], ['female', 'Female']] })}
     ${field('Date of birth', 'dob', { type: 'date', required: r, value: s.dob })}</div>
     <div class="two">${field('Blood group', 'blood_group', { type: 'select', required: r, value: L.blood_group, options: [['', 'Select'], ...BLOOD.map((b) => [b, b])] })}
-    ${field('Height', 'height', { required: r, value: L.height, placeholder: "e.g. 5ft 8in or 173cm" })}</div>
+    ${field('Height (cm)', 'height', { type: 'number', required: r, value: /^\d+$/.test(L.height || '') ? L.height : '', min: 50, max: 250, placeholder: 'e.g. 170', hint: '5ft = 152 · 5ft 6in = 168 · 6ft = 183' })}</div>
     <div class="two">${field('Do you wear glasses?', 'glasses', { type: 'select', required: r, value: L.glasses, options: YN })}
     ${field('Facial mark?', 'facial_mark', { type: 'select', required: r, value: L.facial_mark, options: YN })}</div>
-    ${field('Disability', 'disability', { required: r, value: L.disability, placeholder: 'Write "None" if you have none' })}
+    ${field('Any disability?', 'disability', { type: 'select', required: r, value: ['yes', 'no'].includes(L.disability) ? L.disability : (L.disability && !/^none$/i.test(L.disability) ? 'yes' : L.disability ? 'no' : ''), options: YN })}
     ${field('Next of kin number', 'next_of_kin_phone', { type: 'tel', required: r, value: s.next_of_kin_phone, attrs: 'inputmode="tel"' })}
     <div class="two">${field('State of origin', 'state_of_origin', { type: 'select', required: r, value: L.state_of_origin, options: [['', 'Select'], ...STATES.map((x) => [x, x])] })}
-    ${field('Local government (LGA)', 'lga', { required: r, value: L.lga })}</div>
+    ${field('LGA of origin', 'lga', { type: 'select', required: r, value: L.lga, options: lgaOptions(L.state_of_origin) })}</div>
     ${field('Contact address', 'address', { required: r, value: s.address, attrs: 'autocomplete="street-address"' })}
     ${contact ? html`<div class="two">${field('Your phone number', 'phone', { type: 'tel', required: r, value: s.phone, placeholder: '080…', attrs: 'autocomplete="tel" inputmode="tel"' })}
     ${field('Email address', 'email', { type: 'email', required: r, value: s.email, attrs: 'autocomplete="email"' })}</div>` : ''}
-    <div class="two">${field('City of residence', 'city', { required: r, value: L.city })}${field('Country of residence', 'country', { required: r, value: L.country || 'Nigeria' })}</div>
+    <div class="two">${field('City of residence', 'city', { required: r, value: L.city })}${field('State of residence', 'state_of_residence', { type: 'select', required: r, value: L.state_of_residence, options: [['', 'Select'], ...STATES.filter((x) => x !== 'Not Nigerian').map((x) => [x, x])] })}</div>
+    ${field('Country of residence', 'country', { required: r, value: L.country || 'Nigeria' })}
   </div>`;
 }
 
@@ -51,8 +60,8 @@ export function licenceView(s) {
   if (!L) return html`<p class="small muted">No licence details yet. Use Edit to add them.</p>`;
   const yn = (v) => (v ? cap(v) : '—');
   const rows = [['Surname', L.surname], ['First name', L.first_name], ['Middle name', L.middle_name], ["Mother's maiden name", L.mothers_maiden_name],
-    ['Gender', cap(s.gender || '')], ['Date of birth', s.dob], ['Blood group', L.blood_group], ['Height', L.height], ['Glasses', yn(L.glasses)], ['Facial mark', yn(L.facial_mark)],
-    ['Disability', L.disability], ['Next of kin number', s.next_of_kin_phone], ['State of origin', L.state_of_origin], ['Local government', L.lga],
-    ['Contact address', s.address], ['Phone', s.phone], ['Email', s.email], ['City of residence', L.city], ['Country of residence', L.country]];
+    ['Gender', cap(s.gender || '')], ['Date of birth', s.dob], ['Blood group', L.blood_group], ['Height', L.height ? (/^\d+$/.test(L.height) ? L.height + ' cm' : L.height) : ''], ['Glasses', yn(L.glasses)], ['Facial mark', yn(L.facial_mark)],
+    ['Disability', yn(L.disability)], ['Next of kin number', s.next_of_kin_phone], ['State of origin', L.state_of_origin], ['LGA of origin', L.lga],
+    ['Contact address', s.address], ['Phone', s.phone], ['Email', s.email], ['City of residence', L.city], ['State of residence', L.state_of_residence], ['Country of residence', L.country]];
   return html`<div class="kv k3">${rows.map(([k, v]) => html`<div><span>${k}</span><b>${v || '—'}</b></div>`)}</div>`;
 }
