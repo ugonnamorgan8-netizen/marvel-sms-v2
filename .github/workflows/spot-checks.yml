@@ -1,0 +1,36 @@
+# Attendance spot checks: every 5 minutes during the working day, ask the app to send any spot checks that are due.
+# The app only sends checks to staff who are clocked in, each check once; this just makes sure they go out on time
+# even when nobody has the app open. It never reads or receives anyone's location.
+# Runs 06:00–19:55 Nigeria time (outside that there are no spot checks), so the database can sleep overnight.
+# GitHub sometimes starts scheduled runs a few minutes late; the app counts the answer time from when a check is
+# actually sent, so a late run never shortens anyone's time to answer.
+name: Attendance spot checks
+
+on:
+  schedule:
+    - cron: '*/5 5-18 * * *'   # UTC = Nigeria time minus 1 hour
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: spot-checks
+  cancel-in-progress: true
+
+jobs:
+  tick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    env:
+      SITE_URL: ${{ vars.SITE_URL || 'https://marvel-sms-pwa.vercel.app' }}
+    steps:
+      - name: Send due spot checks
+        run: |
+          for i in 1 2; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 60 "$SITE_URL/api/cron/tick" || echo 000)
+            if [ "$code" = "200" ]; then echo "OK"; exit 0; fi
+            echo "Try $i: HTTP $code"; [ $i -lt 2 ] && sleep 20
+          done
+          # Don't fail the run: a failure every 5 minutes would flood your email, and the uptime check already alerts if the app is down.
+          echo "::warning::Could not reach the app to send spot checks"

@@ -94,8 +94,10 @@ async function planChecks(c, userId, attId, cfg, now = new Date()) {
 }
 
 /** The person's open spot check (due and still inside its answer window), if any. */
+// The answer time counts from when the check reached the person (pushed_at), so a late scheduler never shortens it.
+// A check that could not be delivered within 2 hours is cancelled, never counted as missed.
 const OPEN_CHECK = `SELECT id, due_at FROM presence_checks WHERE user_id=$1 AND result IS NULL AND due_at <= now()
-                     AND due_at > now() - make_interval(mins => $2::int) ORDER BY due_at LIMIT 1`;
+                     AND ((pushed_at IS NULL AND due_at > now() - interval '2 hours') OR pushed_at > now() - make_interval(mins => $2::int)) ORDER BY due_at LIMIT 1`;
 
 router.get('/attendance/me', h(async (req, res) => {
   const cfg = await config();
@@ -150,7 +152,7 @@ router.post('/attendance/clock-out', requirePerm('attendance.clock'), h(async (r
       [req.user.id, db.TZ, ip, p.lat, p.lng, p.accuracy, p.distance_m, p.office_net]);
     if (!row) throw bad('You are not clocked in');
     // Checks after clock-out no longer apply.
-    await c.query(`UPDATE presence_checks SET result='cancelled' WHERE attendance_id=$1 AND result IS NULL AND due_at > now()`, [row.id]);
+    await c.query(`UPDATE presence_checks SET result='cancelled' WHERE attendance_id=$1 AND result IS NULL AND (due_at > now() OR pushed_at IS NULL)`, [row.id]);
     await audit.log(req, 'attendance.clock_out', 'user', req.user.id, { distance_m: p.distance_m }, c);
     return row;
   });
@@ -165,7 +167,10 @@ router.post('/attendance/checks/:id', requirePerm('attendance.clock'), h(async (
   if (!chk) throw bad('Spot check not found');
   if (chk.result) throw bad('This spot check has already been answered');
   if (new Date(chk.due_at) > new Date()) throw bad('This spot check is not open yet');
-  if (Date.now() > new Date(chk.due_at).getTime() + cfg.check_window_min * 60_000) throw bad('This spot check has closed and counts as missed');
+  const from = chk.pushed_at ? new Date(chk.pushed_at).getTime() : null;
+  if (from ? Date.now() > from + cfg.check_window_min * 60_000 : Date.now() > new Date(chk.due_at).getTime() + 2 * 3600_000) {
+    throw bad(from ? 'This spot check has closed and counts as missed' : 'This spot check has expired');
+  }
   const loc = readLocation(req.body);
   if (!loc) throw bad('Your location is needed to answer the spot check. Allow location for this app and try again.');
   if (loc.accuracy > cfg.max_accuracy_m) throw bad(`Your phone's location is too rough right now (about ${Math.round(loc.accuracy)} m). Turn on GPS / precise location and try again.`);
@@ -189,10 +194,10 @@ router.get('/attendance', requirePerm('attendance.view'), h(async (req, res) => 
   const rows = await db.many(
     `SELECT a.id, a.user_id, a.day, a.clock_in, a.clock_out, a.ip_in, a.in_distance_m, a.out_distance_m, a.in_office_net, a.auto_closed, u.full_name, u.role,
             round(extract(epoch FROM (COALESCE(a.clock_out, now()) - a.clock_in))/3600, 1)::float AS hours,
-            count(p.id) FILTER (WHERE p.result IS DISTINCT FROM 'cancelled' AND p.due_at <= now())::int AS checks,
+            count(p.id) FILTER (WHERE p.result IS DISTINCT FROM 'cancelled' AND (p.result IS NOT NULL OR p.pushed_at < now() - make_interval(mins => $3::int)))::int AS checks,
             count(p.id) FILTER (WHERE p.result = 'on_site')::int AS on_site,
             count(p.id) FILTER (WHERE p.result = 'off_site')::int AS off_site,
-            count(p.id) FILTER (WHERE p.result IS NULL AND p.due_at < now() - make_interval(mins => $3::int))::int AS missed
+            count(p.id) FILTER (WHERE p.result IS NULL AND p.pushed_at < now() - make_interval(mins => $3::int))::int AS missed
        FROM staff_attendance a JOIN users u ON u.id = a.user_id LEFT JOIN presence_checks p ON p.attendance_id = a.id
       WHERE a.day BETWEEN $1 AND $2 GROUP BY a.id, u.id ORDER BY a.day DESC, u.full_name`, [from, to, cfg.check_window_min]);
   res.json({
@@ -253,8 +258,10 @@ async function tick(force = false) {
     `UPDATE presence_checks p SET pushed_at = now()
        FROM staff_attendance a
       WHERE p.attendance_id = a.id AND p.pushed_at IS NULL AND p.result IS NULL AND p.due_at <= now()
-        AND p.due_at > now() - make_interval(mins => $1::int) AND a.clock_out IS NULL
-      RETURNING p.id, p.user_id`, [cfg.check_window_min]);
+        AND p.due_at > now() - interval '2 hours' AND a.clock_out IS NULL
+      RETURNING p.id, p.user_id`);
+  // Never delivered (no traffic and no scheduler for 2 hours): not the person's fault, so it doesn't count.
+  await db.query(`UPDATE presence_checks SET result='cancelled' WHERE pushed_at IS NULL AND result IS NULL AND due_at <= now() - interval '2 hours'`);
   for (const d of due) {
     await notify({ user: d.user_id }, { title: 'Spot check: are you at work?', body: `Open the app and tap "I'm here" within ${cfg.check_window_min} minutes. Your location confirms you're at the office.`, kind: 'presence', link: '#/' });
   }
@@ -277,7 +284,7 @@ async function dailySummary(day) {
   if (!cfg.work_days.includes(L.dow)) return null;
   const rows = await db.many(
     `SELECT u.full_name, a.clock_in, a.clock_out, a.auto_closed,
-            (SELECT count(*) FROM presence_checks p WHERE p.attendance_id = a.id AND p.result IS NULL AND p.due_at < now() - make_interval(mins => $3::int))::int AS missed,
+            (SELECT count(*) FROM presence_checks p WHERE p.attendance_id = a.id AND p.result IS NULL AND p.pushed_at < now() - make_interval(mins => $3::int))::int AS missed,
             (SELECT count(*) FROM presence_checks p WHERE p.attendance_id = a.id AND p.result = 'off_site')::int AS off_site
        FROM users u LEFT JOIN staff_attendance a ON a.user_id = u.id AND a.day = $1::date
       WHERE u.role = ANY($2) AND u.status = 'active'`, [day, ROLES, cfg.check_window_min]);

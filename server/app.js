@@ -98,16 +98,11 @@ api.get('/cron/daily', async (req, res, next) => {
     res.json({ ok: true });
   } catch (e) { next(e); }
 });
-// Optional outside scheduler (e.g. cron-job.org every 5 minutes, same Authorization header): sends attendance spot checks on time
-// even when nobody has the app open.
-api.get('/cron/tick', async (req, res, next) => {
-  try {
-    const secret = process.env.CRON_SECRET;
-    const given = req.get('Authorization') || '';
-    const a = Buffer.from(given), b = Buffer.from(`Bearer ${secret}`);
-    if (!secret || a.length !== b.length || !require('crypto').timingSafeEqual(a, b)) return next(new HttpError(401, 'Unauthorized'));
-    res.json({ ok: true, sent: await require('./routes/attendance').tick(true) });
-  } catch (e) { next(e); }
+// Called every 5 minutes by the GitHub Actions workflow .github/workflows/spot-checks.yml, so attendance spot checks
+// go out on time even when nobody has the app open. No secret is needed: it only sends checks that are already due,
+// each exactly once, at most once a minute per server, and it returns no information.
+api.get('/cron/tick', async (_req, res, next) => {
+  try { await require('./routes/attendance').tick(); res.json({ ok: true }); } catch (e) { next(e); }
 });
 api.use('/auth', require('./routes/auth').router);
 api.use(require('./routes/public').pub);
