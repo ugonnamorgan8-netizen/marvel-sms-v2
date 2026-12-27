@@ -43,18 +43,82 @@ export async function list(ctx) {
 async function attendance(ctx, T) {
   const from = ctx.query.from || new Date(Date.now() - 13 * 864e5).toLocaleDateString('en-CA', { timeZone: 'Africa/Lagos' });
   const to = ctx.query.to || todayISO();
-  const rows = await get('/attendance' + qs({ from, to }));
+  const [data, rules] = await Promise.all([get('/attendance' + qs({ from, to }), { fresh: true }), get('/attendance/settings', { fresh: true })]);
   if (!ctx.isCurrent()) return;
-  const late = (r) => timeF(r.clock_in) > '08:30';
-  ctx.el.innerHTML = String(html`<div class="page-head"><div><h1>Staff</h1><p>Clock-in records ${dateShort(from)} – ${dateShort(to)}</p></div></div>${T}
-    <div class="card pad0">${table([
+  const rows = data.rows;
+  const DAYS = ['', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  const checks = (r) => {
+    if (!r.checks) return html`<span class="tiny muted">—</span>`;
+    return html`<span class="tiny">${r.on_site}/${r.checks} confirmed</span>${r.missed ? html` <span class="badge warn">${r.missed} missed</span>` : ''}${r.off_site ? html` <span class="badge bad">${r.off_site} away</span>` : ''}`;
+  };
+  const where = (m, net) => (m == null ? html`<span class="tiny muted">—</span>` : html`<span class="tiny">${m >= 1000 ? (m / 1000).toFixed(1) + ' km' : m + ' m'}${net ? ' · office Wi-Fi' : ''}</span>`);
+  ctx.el.innerHTML = String(html`<div class="page-head"><div><h1>Staff</h1><p>Attendance ${dateShort(from)} – ${dateShort(to)}</p></div></div>${T}
+    <div class="card stack tight">
+      <div class="row between wrap" style="gap:8px"><div><b>${icon('clock', 'sm')} Work hours ${rules.work_start} – ${rules.work_end}</b>
+        <div class="small muted">${rules.work_days.map((d) => DAYS[d]).join(', ')} · late after ${rules.grace_min} min · ${rules.checks_per_day} spot check${rules.checks_per_day === 1 ? '' : 's'} a day (${rules.check_roles.map(cap).join(', ') || 'nobody'})</div></div>
+        ${rules.editable ? html`<button class="btn sm" data-act="rules">${icon('settings', 'sm')} Change</button>` : html`<span class="tiny muted">Set by the CEO</span>`}</div>
+      ${rules.office ? html`<div class="small">${icon('mappin', 'sm')} Office: <b>${rules.office.label}</b> · staff must be within ${rules.radius_m} m to clock in, clock out and answer spot checks.</div>`
+        : html`<div class="callout warn">${icon('alert')}<div><b>Office location not set.</b> Until the CEO sets it, clock-in works anywhere and there are no spot checks.${rules.editable ? ' Tap Change while you are at the office.' : ''}</div></div>`}
+    </div>
+    <div class="card pad0" style="margin-top:14px">${table([
       { label: 'Staff', primary: true, render: (r) => html`<b>${r.full_name}</b> <span class="tiny muted">${cap(r.role)}</span>` },
       { label: 'Day', render: (r) => dateShort(r.day) },
-      { label: 'In', render: (r) => html`${timeF(r.clock_in)} ${late(r) ? html`<span class="badge warn">Late</span>` : ''}` },
-      { label: 'Out', render: (r) => (r.clock_out ? timeF(r.clock_out) : html`<span class="badge info">On duty</span>`) },
+      { label: 'In', render: (r) => html`${timeF(r.clock_in)} ${r.late ? html`<span class="badge warn">Late</span>` : ''}` },
+      { label: 'Out', render: (r) => (r.auto_closed ? html`<span class="badge warn">Never clocked out</span>` : r.clock_out ? html`${timeF(r.clock_out)} ${r.left_early ? html`<span class="badge warn">Left early</span>` : ''}` : html`<span class="badge info">On duty</span>`) },
       { label: 'Hours', cls: 'num', render: (r) => r.hours },
-      { label: 'IP', render: (r) => html`<span class="tiny muted">${r.ip_in || '—'}</span>` },
+      { label: 'Spot checks', render: checks },
+      { label: 'From office', render: (r) => where(r.in_distance_m, r.in_office_net) },
     ], rows, { emptyMsg: 'No attendance records' })}</div>`);
+  acts(ctx.el, { rules: () => editRules(ctx, rules) });
+}
+
+async function editRules(ctx, r) {
+  const DAYS = [[1, 'Mon'], [2, 'Tue'], [3, 'Wed'], [4, 'Thu'], [5, 'Fri'], [6, 'Sat'], [7, 'Sun']];
+  const box = (name, v, label, on) => html`<label class="row" style="gap:6px;font-size:14px"><input type="checkbox" name="${name}" value="${v}" ${on ? 'checked' : ''}> ${label}</label>`;
+  let office = r.office;
+  const ok = await modal({
+    title: 'Work hours and office', submit: 'Save', wide: true,
+    body: html`<div class="form">
+      <div class="two">${field('Start time', 'work_start', { type: 'time', required: true, value: r.work_start })}${field('Closing time', 'work_end', { type: 'time', required: true, value: r.work_end })}</div>
+      <div><div class="small" style="margin-bottom:6px"><b>Work days</b></div><div class="row wrap" style="gap:12px">${DAYS.map(([d, l]) => box('work_days', d, l, r.work_days.includes(d)))}</div></div>
+      <div class="two">${field('Late after (minutes)', 'grace_min', { type: 'number', min: 0, max: 120, value: r.grace_min })}${field('Office radius (metres)', 'radius_m', { type: 'number', min: 30, max: 2000, value: r.radius_m, hint: 'How far from the office still counts as at work' })}</div>
+      <div class="card stack tight" style="background:var(--surface-2)">
+        <b>${icon('mappin', 'sm')} Office location</b>
+        <div class="small" id="office-now">${office ? `${office.label} (${office.lat.toFixed(5)}, ${office.lng.toFixed(5)})` : 'Not set'}</div>
+        ${field('Office name', 'office_label', { value: office?.label || 'Main office' })}
+        <button type="button" class="btn sm" data-act="here">${icon('mappin', 'sm')} Use my current location as the office</button>
+        <p class="tiny muted">Do this while you're standing inside the office.</p>
+      </div>
+      <h4 class="form-sec">Spot checks (catch clock-in and walk away)</h4>
+      <div class="two">${field('Spot checks per day', 'checks_per_day', { type: 'number', min: 0, max: 8, value: r.checks_per_day, hint: 'At random times during work hours' })}${field('Minutes to answer', 'check_window_min', { type: 'number', min: 5, max: 60, value: r.check_window_min })}</div>
+      <div><div class="small" style="margin-bottom:6px"><b>Who gets spot checks</b></div><div class="row wrap" style="gap:12px">${[['admin', 'Admins'], ['receptionist', 'Receptionists'], ['instructor', 'Instructors']].map(([v, l]) => box('check_roles', v, l, r.check_roles.includes(v)))}</div>
+        <p class="tiny muted">Instructors are never checked during their booked lessons.</p></div>
+      <div class="card stack tight" style="background:var(--surface-2)"><b>${icon('globe', 'sm')} Office Wi-Fi (optional extra proof)</b>
+        <div class="small">${r.office_ips.length ? `${r.office_ips.length} network${r.office_ips.length > 1 ? 's' : ''} saved. Clock-ins from it are marked “office Wi-Fi”.` : 'None saved.'}</div>
+        <label class="row" style="gap:6px;font-size:14px"><input type="checkbox" name="office_ip_add"> I'm on the office Wi-Fi now: save this network</label>
+        ${r.office_ips.length ? html`<label class="row" style="gap:6px;font-size:14px"><input type="checkbox" name="office_ip_clear"> Forget saved networks</label>` : ''}</div>
+    </div>`,
+    acts: {
+      here: async (_t, _e, _close, ov) => {
+        const { locate } = await import('../geo.js');
+        const loc = await locate();
+        office = { lat: loc.lat, lng: loc.lng, label: ov.querySelector('[name=office_label]').value || 'Main office' };
+        ov.querySelector('#office-now').textContent = `New: ${loc.lat.toFixed(5)}, ${loc.lng.toFixed(5)} (accurate to about ${loc.accuracy} m)`;
+        toast(loc.accuracy > 60 ? 'Location saved, but it is rough. Try again near a window for a better fix.' : 'Office location captured. Tap Save.', loc.accuracy > 60 ? '' : 'ok');
+      },
+    },
+    onSubmit: async (d, f, close) => {
+      const all = (n) => [...f.querySelectorAll(`[name=${n}]:checked`)].map((x) => x.value);
+      await put('/attendance/settings', {
+        work_start: d.work_start, work_end: d.work_end, work_days: all('work_days').map(Number), grace_min: d.grace_min, radius_m: d.radius_m,
+        checks_per_day: d.checks_per_day, check_window_min: d.check_window_min, check_roles: all('check_roles'),
+        office: office ? { ...office, label: d.office_label || office.label } : undefined,
+        office_ip: f.querySelector('[name=office_ip_clear]')?.checked ? 'clear' : f.querySelector('[name=office_ip_add]')?.checked ? 'add' : undefined,
+      }, { noQueue: true });
+      close(true);
+    },
+  });
+  if (ok) { toast('Attendance rules saved', 'ok'); ctx.reload(); }
 }
 
 export async function detail(ctx) {

@@ -150,6 +150,23 @@ async function prepare(st) {
   return { courses: form.courses, licenceTypes: form.licenceTypes, existing_trainee_id: existing };
 }
 
+/** The courses and licence types DSSP offers, for the public enrolment form. Cached for an hour so opening the
+ * form doesn't sign in to the portal every time; falls back to the last known list if the portal is slow or down. */
+const FALLBACK = {
+  courses: [{ value: '3483', text: 'Basic Learner Driver Course' }, { value: '4289', text: 'Rider' }],
+  licenceTypes: [{ value: '1', text: 'A' }, { value: '2', text: 'B' }, { value: '3', text: 'D' }, { value: '4', text: 'J' }, { value: '5', text: 'G' }],
+};
+let choicesCache = null;
+async function choices() {
+  if (choicesCache && Date.now() - choicesCache.at < 3600_000) return choicesCache.value;
+  try {
+    const form = await enrolForm(await login());
+    const value = { courses: form.courses.filter((c) => c.value), licenceTypes: form.licenceTypes.filter((t) => t.value) };
+    if (value.courses.length && value.licenceTypes.length) { choicesCache = { at: Date.now(), value }; return value; }
+  } catch (e) { if (!(e instanceof DsspError)) console.error('[dssp] choices failed', e.message); }
+  return choicesCache?.value || FALLBACK;
+}
+
 /** Enrols the student. Resolves { trainee_id } or throws DsspError with the portal's own error messages. */
 async function enrol(st, choices) {
   const { fields, missing } = buildFields(st, choices);
@@ -169,4 +186,4 @@ async function enrol(st, choices) {
   return { trainee_id, already: false };
 }
 
-module.exports = { configured, prepare, enrol, buildFields, localPhone, DsspError };
+module.exports = { configured, prepare, enrol, choices, buildFields, localPhone, DsspError };

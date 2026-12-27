@@ -407,33 +407,6 @@ router.get('/staff/:id/activity', requirePerm('staff.view'), h(async (req, res) 
   res.json({ user, actions, logins, attendance });
 }));
 
-// ───────────────────────── Attendance ─────────────────────────
-router.get('/attendance/me', h(async (req, res) => {
-  res.json(await db.one(`SELECT * FROM staff_attendance WHERE user_id=$1 AND day=(now() AT TIME ZONE $2)::date`, [req.user.id, db.TZ]));
-}));
-router.post('/attendance/clock-in', requirePerm('attendance.clock'), h(async (req, res) => {
-  const r = await db.one(
-    `INSERT INTO staff_attendance (user_id, day, ip_in) VALUES ($1, (now() AT TIME ZONE $2)::date, $3)
-     ON CONFLICT (user_id, day) DO NOTHING RETURNING *`, [req.user.id, db.TZ, ipOf(req)]);
-  if (!r) throw bad('You have already clocked in today');
-  await audit.log(req, 'attendance.clock_in', 'user', req.user.id);
-  res.json(r);
-}));
-router.post('/attendance/clock-out', requirePerm('attendance.clock'), h(async (req, res) => {
-  const r = await db.one(
-    `UPDATE staff_attendance SET clock_out=now(), ip_out=$3 WHERE user_id=$1 AND day=(now() AT TIME ZONE $2)::date AND clock_out IS NULL RETURNING *`,
-    [req.user.id, db.TZ, ipOf(req)]);
-  if (!r) throw bad('You are not clocked in');
-  await audit.log(req, 'attendance.clock_out', 'user', req.user.id);
-  res.json(r);
-}));
-router.get('/attendance', requirePerm('attendance.view'), h(async (req, res) => {
-  const from = date(req.query.from, 'From') || new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10);
-  const to = date(req.query.to, 'To') || new Date().toISOString().slice(0, 10);
-  res.json(await db.many(
-    `SELECT a.*, u.full_name, u.role, round(extract(epoch FROM (COALESCE(a.clock_out, now()) - a.clock_in))/3600, 1)::float AS hours
-       FROM staff_attendance a JOIN users u ON u.id = a.user_id
-      WHERE a.day BETWEEN $1 AND $2 ORDER BY a.day DESC, u.full_name`, [from, to]));
-}));
+// Attendance (clock-in, spot checks, rules) lives in routes/attendance.js.
 
 module.exports = { router, assertStudentAccess, studentDetail, studentFields, createStudent };

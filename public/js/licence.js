@@ -28,12 +28,12 @@ function namesFrom(s) {
  * The licence section. s = existing student/applicant values (top-level gender, dob, address, phone, email,
  * next_of_kin_phone; licence fields inside s.licence). required marks every field compulsory.
  */
-export function licenceSection(s = {}, { required = true, contact = true } = {}) {
+export function licenceSection(s = {}, { required = true, contact = true, intro = true } = {}) {
   const L = { ...(s.licence || {}), ...namesFrom(s) };
   const r = required;
   return html`<div class="lic-sec">
-    <h4 class="form-sec">Details for your driver's licence</h4>
-    <div class="callout small">${icon('info')}<div>These extra details are needed to register you for your <b>driver's licence</b>. Everyone must fill them in, even if you are not paying for the licence yet.</div></div>
+    <h4 class="form-sec">${intro ? "Details for your driver's licence" : 'Your details'}</h4>
+    ${intro ? html`<div class="callout small">${icon('info')}<div>These extra details are needed to register you for your <b>driver's licence</b>. Everyone must fill them in, even if you are not paying for the licence yet.</div></div>` : ''}
     <div class="two">${field('Surname', 'surname', { required: r, value: L.surname, attrs: 'autocomplete="family-name"' })}${field('First name', 'first_name', { required: r, value: L.first_name, attrs: 'autocomplete="given-name"' })}</div>
     <div class="two">${field('Middle name', 'middle_name', { value: L.middle_name, attrs: 'autocomplete="additional-name"' })}${field("Mother's maiden name", 'mothers_maiden_name', { required: r, value: L.mothers_maiden_name })}</div>
     <div class="two">${field('Gender', 'gender', { type: 'select', required: r, value: s.gender, options: [['', 'Select'], ['male', 'Male'], ['female', 'Female']] })}

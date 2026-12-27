@@ -437,8 +437,11 @@ router.get('/pulse', h(async (req, res) => {
             (SELECT coalesce(max(n.id), 0) ${INBOX})::int AS latest,
             (SELECT n.title ${INBOX} AND r.read_at IS NULL ORDER BY n.id DESC LIMIT 1) AS latest_title,
             CASE WHEN $4 THEN (SELECT count(*) FROM approvals WHERE status = 'pending')::int END AS approvals,
-            CASE WHEN $5 THEN (SELECT count(*) FROM enquiries WHERE status = 'new')::int END AS enquiries`,
-    [u.id, u.role, u.created_at, can(u, 'approvals.decide'), can(u, 'enquiries.manage')]));
+            CASE WHEN $5 THEN (SELECT count(*) FROM enquiries WHERE status = 'new')::int END AS enquiries,
+            CASE WHEN $6 THEN (SELECT id FROM presence_checks WHERE user_id = $1 AND result IS NULL AND due_at <= now()
+                                  AND due_at > now() - make_interval(mins => $7::int) ORDER BY due_at LIMIT 1) END AS presence`,
+    [u.id, u.role, u.created_at, can(u, 'approvals.decide'), can(u, 'enquiries.manage'), can(u, 'attendance.clock'),
+     Number((await getSettings()).attendance?.check_window_min) || 15]));
 }));
 router.post('/notifications/read', h(async (req, res) => {
   const ids = req.body.all ? null : (Array.isArray(req.body.ids) ? req.body.ids.map((x) => id(x)) : []);

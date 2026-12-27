@@ -104,7 +104,7 @@ router.get('/me', h(async (req, res) => {
   res.json({
     user: { id: u.id, username: u.username, role: u.role, role_label: ROLE_LABEL[u.role], full_name: u.full_name,
       phone: u.phone, email: u.email, avatar: u.avatar, must_change_password: u.must_change_password, student },
-    perms: permsFor(u.role),
+    perms: [...permsFor(u.role), ...(require('./extenrol').canShare(u) ? ['enrol.share'] : [])],
     bank: s.bank,
     auto_confirm: !!s.bank_feed?.enabled,
     ...pub,

@@ -622,3 +622,68 @@ BEGIN
   DELETE FROM users WHERE id = uid;
 END $$;
 REVOKE ALL ON FUNCTION marvel_remove_account(int) FROM PUBLIC;
+
+-- ───── v3.13: shareable external DSSP enrolment links; location-checked attendance with spot checks ─────
+ALTER TABLE users ADD COLUMN IF NOT EXISTS can_share_enrol boolean NOT NULL DEFAULT false;
+CREATE TABLE IF NOT EXISTS enrol_links (
+  id          serial PRIMARY KEY,
+  token       text NOT NULL UNIQUE,
+  label       text,
+  created_by  int NOT NULL REFERENCES users(id),
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  expires_at  timestamptz,
+  max_uses    int,
+  uses        int NOT NULL DEFAULT 0,
+  revoked_at  timestamptz,
+  revoked_by  int REFERENCES users(id)
+);
+CREATE TABLE IF NOT EXISTS external_enrolments (
+  id                 serial PRIMARY KEY,
+  link_id            int REFERENCES enrol_links(id),
+  full_name          text NOT NULL,
+  phone              text NOT NULL,
+  email              text NOT NULL,
+  details            jsonb NOT NULL,
+  course_id          text,
+  course_label       text,
+  licence_type_id    text,
+  licence_type_label text,
+  status             text NOT NULL DEFAULT 'submitted' CHECK (status IN ('submitted','enrolling','enrolled','failed')),
+  dssp_trainee_id    text,
+  dssp_error         text,
+  already_on_portal  boolean,
+  attempt_at         timestamptz,
+  enrolled_at        timestamptz,
+  ip                 text,
+  created_at         timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS external_enrolments_created_idx ON external_enrolments (created_at DESC);
+
+ALTER TABLE staff_attendance ADD COLUMN IF NOT EXISTS in_lat double precision;
+ALTER TABLE staff_attendance ADD COLUMN IF NOT EXISTS in_lng double precision;
+ALTER TABLE staff_attendance ADD COLUMN IF NOT EXISTS in_accuracy real;
+ALTER TABLE staff_attendance ADD COLUMN IF NOT EXISTS in_distance_m int;
+ALTER TABLE staff_attendance ADD COLUMN IF NOT EXISTS in_office_net boolean;
+ALTER TABLE staff_attendance ADD COLUMN IF NOT EXISTS out_lat double precision;
+ALTER TABLE staff_attendance ADD COLUMN IF NOT EXISTS out_lng double precision;
+ALTER TABLE staff_attendance ADD COLUMN IF NOT EXISTS out_accuracy real;
+ALTER TABLE staff_attendance ADD COLUMN IF NOT EXISTS out_distance_m int;
+ALTER TABLE staff_attendance ADD COLUMN IF NOT EXISTS out_office_net boolean;
+ALTER TABLE staff_attendance ADD COLUMN IF NOT EXISTS auto_closed boolean NOT NULL DEFAULT false;
+CREATE TABLE IF NOT EXISTS presence_checks (
+  id             bigserial PRIMARY KEY,
+  user_id        int NOT NULL REFERENCES users(id),
+  attendance_id  int NOT NULL REFERENCES staff_attendance(id),
+  due_at         timestamptz NOT NULL,
+  pushed_at      timestamptz,
+  responded_at   timestamptz,
+  lat            double precision,
+  lng            double precision,
+  accuracy       real,
+  distance_m     int,
+  office_net     boolean,
+  result         text CHECK (result IN ('on_site','off_site','cancelled')),
+  created_at     timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS presence_checks_due_idx ON presence_checks (due_at) WHERE pushed_at IS NULL;
+CREATE INDEX IF NOT EXISTS presence_checks_att_idx ON presence_checks (attendance_id);

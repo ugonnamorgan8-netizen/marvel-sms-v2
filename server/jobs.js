@@ -120,7 +120,10 @@ async function runDaily(d) {
   if (unconfirmed.n > 0) await notify({ role: 'ceo' }, { title: 'Unverified lessons', body: `${unconfirmed.n} lesson(s) marked complete by instructors were never confirmed by the student.`, kind: 'alert', link: '#/oversight' });
 
   // 6. Auto clock-out staff who forgot
-  await db.query(`UPDATE staff_attendance SET clock_out = clock_in + interval '9 hours' WHERE clock_out IS NULL AND day < $1::date`, [d]);
+  await db.query(`UPDATE staff_attendance SET clock_out = clock_in + interval '9 hours', auto_closed = true WHERE clock_out IS NULL AND day < $1::date`, [d]);
+  // Yesterday's attendance problems, in one message to the CEO.
+  try { await require('./routes/attendance').dailySummary(new Date(new Date(`${d}T12:00:00Z`).getTime() - 864e5).toISOString().slice(0, 10)); }
+  catch (e) { console.error('[jobs] attendance summary failed', e.message); }
 
   await audit.log(null, 'system.daily_jobs', 'system', null, out);
 }

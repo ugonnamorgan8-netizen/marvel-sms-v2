@@ -41,7 +41,7 @@ app.use(helmet({
   referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
 }));
 app.use((_req, res, next) => {
-  res.setHeader('Permissions-Policy', 'camera=(self), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()');
+  res.setHeader('Permissions-Policy', 'camera=(self), microphone=(), geolocation=(self), payment=(), usb=(), interest-cohort=()');
   next();
 });
 app.use(compression());
@@ -98,8 +98,20 @@ api.get('/cron/daily', async (req, res, next) => {
     res.json({ ok: true });
   } catch (e) { next(e); }
 });
+// Optional outside scheduler (e.g. cron-job.org every 5 minutes, same Authorization header): sends attendance spot checks on time
+// even when nobody has the app open.
+api.get('/cron/tick', async (req, res, next) => {
+  try {
+    const secret = process.env.CRON_SECRET;
+    const given = req.get('Authorization') || '';
+    const a = Buffer.from(given), b = Buffer.from(`Bearer ${secret}`);
+    if (!secret || a.length !== b.length || !require('crypto').timingSafeEqual(a, b)) return next(new HttpError(401, 'Unauthorized'));
+    res.json({ ok: true, sent: await require('./routes/attendance').tick(true) });
+  } catch (e) { next(e); }
+});
 api.use('/auth', require('./routes/auth').router);
 api.use(require('./routes/public').pub);
+api.use(require('./routes/extenrol').pub);
 api.use(require('./routes/bankfeed').pub); // money keeps arriving during maintenance too
 
 // Maintenance mode: everyone except the developer is locked out.
@@ -119,12 +131,15 @@ api.use((req, _res, next) => {
   next();
 });
 api.use(require('./routes/push').router);
+api.use(require('./routes/attendance').tickMiddleware); // sends due attendance spot checks (at most once a minute)
+api.use(require('./routes/attendance').router);
 api.use(require('./routes/people').router);
 api.use(require('./routes/finance').router);
 api.use(require('./routes/training').router);
 api.use(require('./routes/academy').router);
 api.use(require('./routes/insights').router);
 api.use(require('./routes/accounts').router);
+api.use(require('./routes/extenrol').router);
 api.use(require('./routes/public').router);
 api.use(require('./routes/bankfeed').router);
 api.use((req, _res, next) => next(new HttpError(404, 'Not found')));

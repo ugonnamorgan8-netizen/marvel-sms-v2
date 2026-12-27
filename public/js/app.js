@@ -40,6 +40,7 @@ const ROUTES = [
   ['/audit', V('oversight', 'auditTrail'), 'Audit trail', 'audit.view'],
   ['/settings', V('settings', 'settings'), 'Settings'],
   ['/system', V('system', 'system'), 'System', 'system.manage'],
+  ['/enrol-links', V('extenrol', 'enrolLinks'), 'Enrolment links', 'enrol.share'],
   ['/delete-accounts', V('system', 'deleteAccountsPage'), 'Delete accounts', 'accounts.delete'],
   ['/profile', V('profile', 'profile'), 'My profile'],
 ];
@@ -69,6 +70,7 @@ function navItems() {
     { path: '/expenses', label: 'Expenses', icon: 'receipt', show: can('expenses.record') },
     { path: '/cbt', label: r === 'student' ? 'CBT Exams' : 'CBT', icon: 'exam', show: r === 'student' || can('cbt.manage') },
     { path: '/enquiries', label: 'Registrations', icon: 'inbox', show: can('enquiries.manage') },
+    { path: '/enrol-links', label: 'Enrolment links', icon: 'share', show: can('enrol.share') },
     { path: '/my-certificate', label: 'My certificate', icon: 'award', show: r === 'student' },
     { path: '/certificates', label: 'Certificates', icon: 'award', show: can('certificates.manage') },
     { path: '/certificates/design', label: 'Certificate design', icon: 'palette', show: can('certificates.design') && !can('certificates.manage') },
@@ -275,6 +277,9 @@ export async function boot() {
   const vm = /^\/verify(?:\/([^/]+))?\/?$/.exec(location.pathname);
   if (vm) return verifyView(app, vm[1] ? decodeURIComponent(vm[1]) : '');
   // Password reset link from the email (no sign-in needed).
+  // DSSP enrolment form from a shared link (no sign-in needed).
+  const em = /^\/enrol\/([A-Za-z0-9_-]{16,64})\/?$/.exec(location.pathname);
+  if (em) return import('./views/extenrol.js').then((m) => m.enrolForm(app, em[1]));
   if (/^\/reset\/?$/.test(location.pathname)) return resetView(app, new URLSearchParams(location.search).get('t') || '');
   // Instant start: draw the app from the last known session while we check it with the server.
   const cached = !S.me && JSON.parse(localStorage.getItem('msme') || 'null');
@@ -339,6 +344,8 @@ async function poll() {
       S.unread = p.unread;
       if (p.approvals != null) S.approvals = p.approvals;
       updateBadges();
+      // An attendance spot check is open: ask now (unless another window is open; the next check will ask).
+      if (p.presence && !document.querySelector('.overlay, .tour')) import('./geo.js').then((m) => m.presencePrompt(p.presence));
       if (prev && (p.latest !== prev.latest || p.approvals !== prev.approvals || p.enquiries !== prev.enquiries)) {
         if (p.latest > prev.latest && p.latest_title) toast(p.latest_title);
         liveRefresh();

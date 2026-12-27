@@ -61,11 +61,33 @@ function installCard() {
   return html`<div class="card row between"><div class="row">${icon('install')}<div><b>Install the app</b><div class="small muted">Add Marvel SMS to your home screen for quick access.</div></div></div><button class="btn sm primary" data-act="install">Install</button></div>`;
 }
 const commonActs = {
+  newlink: async () => { const m = await import('./extenrol.js'); await m.newLink(() => go('/enrol-links')); },
   iosHide: () => { localStorage.setItem('iosInstallHidden', '1'); go('/'); },
   install: async () => { if (!S.installEvt) return; S.installEvt.prompt(); await S.installEvt.userChoice; S.installEvt = null; go('/'); },
-  clockin: async () => { await post('/attendance/clock-in'); toast('Clocked in', 'ok'); go('/'); },
-  clockout: async () => { await post('/attendance/clock-out'); toast('Clocked out', 'ok'); go('/'); },
+  clockin: async () => {
+    const r = await withLocation('/attendance/clock-in');
+    toast(r.late ? 'Clocked in (late)' : 'Clocked in', r.late ? '' : 'ok'); go('/');
+  },
+  clockout: async () => {
+    await withLocation('/attendance/clock-out'); toast('Clocked out', 'ok'); go('/');
+  },
 };
+/** Sends the phone's location with a clock-in / clock-out. If the location can't be read, the server decides
+ * (it only insists once the CEO has set the office) and the location problem is what the person is told. */
+async function withLocation(path) {
+  const { locate } = await import('../geo.js');
+  let loc = {}, locErr = null;
+  try { loc = await locate(); } catch (e) { locErr = e; }
+  try { return await post(path, loc, { noQueue: true }); }
+  catch (e) { throw locErr && /location/i.test(e.message) ? locErr : e; }
+}
+/** Share a DSSP enrolment link (the CEO, and staff the CEO has allowed). */
+function enrolCard() {
+  if (!can('enrol.share')) return '';
+  return html`<div class="card stack tight"><div class="row between wrap" style="gap:8px"><div class="row" style="gap:10px">${icon('share')}<div><b>Share enrolment link</b>
+    <div class="small muted">Send a link: the person fills in the DSSP form and is enrolled on DSSP automatically.</div></div></div>
+    <div class="row" style="gap:6px"><button class="btn sm primary" data-act="newlink">${icon('plus', 'sm')} New link</button><a class="btn sm" href="#/enrol-links">Links &amp; enrolments</a></div></div></div>`;
+}
 function clockCard(att) {
   if (!can('attendance.clock')) return '';
   const status = !att ? 'Not clocked in' : att.clock_out ? `Done · ${timeF(att.clock_in)} – ${timeF(att.clock_out)}` : `On duty since ${timeF(att.clock_in)}`;
@@ -177,7 +199,7 @@ const shownNotices = new Set();
 function instructor(ctx, d) {
   ctx.el.innerHTML = String(html`<div class="stack">
     <div class="page-head" style="margin-bottom:0"><div><p class="muted" style="margin:0">${greet()},</p><h1>${first(S.me.full_name)}</h1></div></div>
-    ${installCard()}${clockCard(d.attendance)}
+    ${installCard()}${clockCard(d.attendance)}${enrolCard()}
     <div class="grid g3">
       ${stat("Today's lessons", d.today.length, { ic: 'calendar', href: '/sessions' })}
       ${stat('This week', `${d.week.done} done`, { sub: `${d.week.upcoming} upcoming`, ic: 'check2' })}
@@ -200,7 +222,7 @@ function instructor(ctx, d) {
 function receptionist(ctx, d) {
   ctx.el.innerHTML = String(html`<div class="stack">
     <div class="page-head" style="margin-bottom:0"><div><p class="muted" style="margin:0">${greet()},</p><h1>${first(S.me.full_name)}</h1></div></div>
-    ${installCard()}${clockCard(d.attendance)}
+    ${installCard()}${clockCard(d.attendance)}${enrolCard()}
     <div class="quick">
       <button class="btn lg primary" data-act="newStudent">${icon('plus')} New student</button>
       <button class="btn lg" data-act="recordPayment">${icon('wallet')} Record payment</button>
@@ -249,7 +271,7 @@ function opsStats(n) {
 function admin(ctx, d) {
   ctx.el.innerHTML = String(html`<div class="stack">
     <div class="page-head" style="margin-bottom:0"><div><p class="muted" style="margin:0">${greet()},</p><h1>${first(S.me.full_name)}</h1></div></div>
-    ${installCard()}${clockCard(d.attendance)}
+    ${installCard()}${clockCard(d.attendance)}${enrolCard()}
     <div class="quick">
       <button class="btn lg primary" data-act="newStudent">${icon('plus')} New student</button>
       <button class="btn lg" data-act="recordPayment">${icon('wallet')} Record payment</button>
@@ -272,7 +294,7 @@ function ceo(ctx, d) {
   ctx.el.innerHTML = String(html`<div class="stack">
     <div class="page-head" style="margin-bottom:0"><div><p class="muted" style="margin:0">${greet()},</p><h1>${first(S.me.full_name)}</h1></div>
       <div class="row wrap" style="gap:6px;justify-content:flex-end"><a class="btn sm" href="#/reports">${icon('download')} Reports</a><a class="btn sm danger" href="#/delete-accounts">${icon('trash', 'sm')} Delete accounts</a></div></div>
-    ${installCard()}
+    ${installCard()}${enrolCard()}
     ${certBanner(n.pending_certs)}
     ${alerts ? html`<a class="callout bad" href="#/oversight">${icon('shield')}<div class="grow"><b>Needs your attention:</b> ${[d.approvals && `${d.approvals} approval${d.approvals > 1 ? 's' : ''}`, d.flags && `${d.flags} flagged payment${d.flags > 1 ? 's' : ''}`, d.disputes && `${d.disputes} disputed lesson${d.disputes > 1 ? 's' : ''}`].filter(Boolean).join(' · ')}</div>${icon('chevron')}</a>` : ''}
     <div class="grid md-g2">
