@@ -24,7 +24,6 @@ export async function settings(ctx) {
     policy: () => html`<form class="card form" data-form="policy" style="max-width:640px">
       <h3>Anti-fraud controls</h3>
       ${field('Allow cash payments (always flagged for review)', 'allow_cash', { type: 'checkbox', value: p.allow_cash })}
-      ${field('Discounts need CEO approval', 'discount_needs_approval', { type: 'checkbox', value: p.discount_needs_approval })}
       ${field('Issue certificates automatically (skip CEO approval)', 'certificate_auto_approve', { type: 'checkbox', value: p.certificate_auto_approve })}
       <p class="tiny muted" style="margin-top:-6px">Certificates are always generated automatically the moment a student completes every requirement. Leave this off to approve each one yourself first.</p>
       <div class="two">${field('Large payment limit (₦)', 'large_payment_threshold', { type: 'number', required: true, value: p.large_payment_threshold, hint: 'Above this, only the CEO can confirm.' })}

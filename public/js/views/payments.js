@@ -272,7 +272,13 @@ export async function studentPay(ctx) {
   const owed = Math.max(0, s.balance);
   const trainingDue = Math.max(0, owed - (hasLicense ? licCharged : 0));
   const licenceDue = hasLicense ? Math.min(owed, licCharged) : licFee;
-  const due = { training: trainingDue, license: licenceDue, both: trainingDue + licenceDue };
+  // Discounts on licence services lower the licence part; training discounts are already inside the balance.
+  const disc = me.charges.filter((c) => c.kind === 'discount' && c.status === 'active');
+  const discOf = (t) => disc.filter((c) => (c.applies_to || 'training') === t).reduce((a, c) => a - c.amount, 0);
+  const licDisc = discOf('license');
+  const due = { training: trainingDue, license: hasLicense ? licenceDue : Math.max(0, licenceDue - licDisc), both: 0 };
+  due.both = due.training + due.license;
+  const courseFee = me.charges.filter((c) => c.kind === 'course' && c.status === 'active').reduce((a, c) => a + c.amount, 0);
   const PURPOSES = [
     ['training', 'Training', 'Your driving course fee', 'car'],
     ['license', 'License services', "Driver's licence processing", 'badgecheck'],
@@ -285,6 +291,10 @@ export async function studentPay(ctx) {
       <div class="stat"><div class="lbl">Paid</div><div class="val">${naira(s.total_paid)}</div><div class="sub">of ${naira(s.total_charged)}</div></div>
       <div class="stat"><div class="lbl">Awaiting confirmation</div><div class="val">${naira(pendingTotal)}</div></div>
     </div>
+    ${disc.length ? html`<div class="card discount-card"><div class="row" style="gap:12px">${icon('sparkles')}<div class="grow"><b>You have a discount</b>
+      ${discOf('training') ? html`<div class="small">Training: course fee <s class="muted">${naira(courseFee)}</s> → <b>${naira(Math.max(0, courseFee - discOf('training')))}</b> (${naira(discOf('training'))} off)</div>` : ''}
+      ${licDisc ? html`<div class="small">Licence services: ${naira(licDisc)} off</div>` : ''}
+      <div class="tiny muted">${disc.map((c) => c.description).join(' · ')}</div></div></div></div>` : ''}
     <div class="card"><div class="card-head"><h3>${icon('wallet')} What are you paying for?</h3></div>
       <div class="purpose-grid">${PURPOSES.map(([v, l, sub, ic]) => html`<button type="button" class="purpose-card" data-act="purpose" data-v="${v}" aria-pressed="false">
         ${icon(ic)}<b>${l}</b><span class="small muted">${sub}</span>${due[v] ? html`<span class="purpose-amt">${naira(due[v])}</span>` : ''}</button>`)}</div></div>

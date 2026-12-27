@@ -1,6 +1,6 @@
 // Online registrations: the student filled in the whole form themselves. The office assigns an instructor and approves.
 import { html, icon, get, post, put, dateTime, ago, badge, acts, toast, empty, cap, modal, field, todayISO, showCredentials } from '../core.js';
-import { go, S } from '../state.js';
+import { go, S, can } from '../state.js';
 import { licenceView, licenceSection } from '../licence.js';
 
 const TX = { automatic: 'Automatic', manual: 'Manual', both: 'Automatic + manual' };
@@ -74,6 +74,11 @@ export async function enquiries(ctx) {
           ${needTx || !course ? field('Transmission', 'transmission', { type: 'select', options: [['', 'Choose (if the course needs it)'], ['automatic', 'Automatic'], ['manual', 'Manual']] }) : ''}
           ${field('Instructor', 'instructor_id', { type: 'select', required: instructors.length > 0, options: [['', instructors.length ? 'Select instructor' : 'No instructors yet — assign later'], ...instructors.map((i) => [i.id, `${i.full_name}${i.active_students != null ? ` (${i.active_students} active)` : ''}`])] })}
           ${field('Start date', 'start_date', { type: 'date', value: todayISO() })}
+          ${can('discount.give') ? html`<div class="card stack tight" style="background:var(--surface-2)">
+            <b>${icon('receipt', 'sm')} Discount (optional)</b>
+            <p class="tiny muted" style="margin:0">${course ? `Course fee: ₦${Number(course.fee).toLocaleString('en-NG')}. ` : ''}Leave empty for no discount. Only this student will see it, when they pay.</p>
+            <div class="two">${field('Discount amount (₦)', 'discount_amount', { type: 'number', min: 0, step: '0.01', max: course ? course.fee : undefined, placeholder: 'No discount' })}
+            ${field('Reason (optional)', 'discount_reason', { placeholder: 'e.g. Staff family, promo' })}</div></div>` : ''}
         </div>`,
         onSubmit: async (d, _f, close) => close(await post(`/enquiries/${e.id}/approve`, d, { noQueue: true })),
       });

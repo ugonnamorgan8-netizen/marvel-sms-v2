@@ -685,3 +685,7 @@ label.loading { opacity: .6; pointer-events: none; }
 .purpose-card .icon { color: var(--brand); margin-bottom: 4px; }
 .purpose-amt { margin-top: 6px; font-weight: 700; font-size: 17px; }
 .paying-for { margin-top: 8px; padding: 6px 10px; border-radius: 8px; background: rgba(255,255,255,.08); display: inline-block; }
+
+/* v3.14: the student sees their discount on the Payments page */
+.discount-card { border-color: color-mix(in srgb, var(--ok) 45%, transparent); background: color-mix(in srgb, var(--ok) 10%, var(--surface)); }
+.discount-card s { text-decoration-thickness: 1.5px; }

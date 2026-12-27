@@ -154,6 +154,10 @@ router.post('/enquiries/:id/approve', requirePerm('students.manage'), h(async (r
     const pw = e.password_hash ? null : tempPassword(); // older enquiries had no password: issue a temporary one
     const hash = e.password_hash || await bcrypt.hash(pw, 11);
     const st = await createStudent(c, req, f, { hash, username: e.password_hash ? e.username : null });
+    // Optional discount on the course the student chose (only the CEO or staff the CEO allows).
+    if (b.discount_amount !== undefined && b.discount_amount !== null && String(b.discount_amount).trim() !== '' && Number(b.discount_amount) !== 0) {
+      await require('../discounts').addDiscount(c, req, { student_id: st.id, amount: b.discount_amount, applies_to: 'training', reason: b.discount_reason });
+    }
     await c.query(`UPDATE enquiries SET status='converted', handled_by=$2, student_id=$3, password_hash=NULL, updated_at=now() WHERE id=$1`, [eid, req.user.id, st.id]);
     await audit.log(req, 'enquiry.approved', 'enquiry', eid, { student_id: st.id }, c);
     return { ...st, temp_password: pw, email: e.email, full_name: e.full_name, self_registered: !!e.password_hash };

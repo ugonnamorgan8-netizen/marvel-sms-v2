@@ -9,6 +9,7 @@ export async function list(ctx) {
   const T = html`<div class="tabs"><a href="#/staff" class="${tab === 'people' ? 'on' : ''}">People</a>${can('attendance.view') ? html`<a href="#/staff?tab=attendance" class="${tab === 'attendance' ? 'on' : ''}">Attendance</a>` : ''}</div>`;
   if (tab === 'attendance') return attendance(ctx, T);
   const rows = await get('/staff');
+  const givers = S.me.role === 'ceo' ? await get('/discount-access', { fresh: true }) : null;
   if (!ctx.isCurrent()) return;
   const canAdd = (CREATABLE[S.me.role] || []).length && can('staff.manage');
   ctx.el.innerHTML = String(html`
@@ -21,7 +22,17 @@ export async function list(ctx) {
       { label: 'Last seen', render: (u) => ago(u.last_seen_at) },
       { label: 'Students', render: (u) => (u.role === 'instructor' ? u.active_students : '—') },
       { label: 'Status', render: (u) => badge(u.status) },
-    ], rows, { onRow: 'open' })}</div>`);
+    ], rows, { onRow: 'open' })}</div>
+    ${givers ? html`<div class="card pad0" style="margin-top:14px"><div class="card-head" style="padding:14px 16px 0"><h3>${icon('receipt', 'sm')} Who can give discounts</h3><span class="small muted">You always can</span></div>
+      <p class="small muted" style="padding:0 16px">Switched on, they can add a discount when approving a registration or on a student's page. You're notified of each one.</p>
+      ${givers.length ? html`<div class="list">${givers.map((u) => html`<label class="item" style="cursor:pointer"><div class="grow"><div class="t">${u.full_name}</div><div class="s tiny">${cap(u.role)} · @${u.username}</div></div>
+        <input type="checkbox" data-disc-access="${u.id}" ${u.can_give_discount ? 'checked' : ''} style="width:22px;height:22px"></label>`)}</div>` : html`<p class="small muted" style="padding:0 16px 14px">No admins or receptionists yet.</p>`}</div>` : ''}`);
+  ctx.el.addEventListener('change', async (ev) => {
+    const box = ev.target.closest('[data-disc-access]');
+    if (!box) return;
+    try { await put(`/discount-access/${box.dataset.discAccess}`, { allowed: box.checked }); toast(box.checked ? 'Can now give discounts' : 'Discount permission removed', 'ok'); }
+    catch (e) { box.checked = !box.checked; toast(e.message, 'bad'); }
+  });
   acts(ctx.el, {
     open: (t) => go(`/staff/${t.dataset.id}`),
     new: async () => {

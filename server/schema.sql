@@ -687,3 +687,9 @@ CREATE TABLE IF NOT EXISTS presence_checks (
 );
 CREATE INDEX IF NOT EXISTS presence_checks_due_idx ON presence_checks (due_at) WHERE pushed_at IS NULL;
 CREATE INDEX IF NOT EXISTS presence_checks_att_idx ON presence_checks (attendance_id);
+
+-- ───── v3.14: discounts given by the CEO or staff the CEO allows, recorded against the chosen package ─────
+ALTER TABLE users ADD COLUMN IF NOT EXISTS can_give_discount boolean NOT NULL DEFAULT false;
+ALTER TABLE charges ADD COLUMN IF NOT EXISTS applies_to text;
+ALTER TABLE charges DROP CONSTRAINT IF EXISTS charges_applies_to_check;
+ALTER TABLE charges ADD CONSTRAINT charges_applies_to_check CHECK (applies_to IS NULL OR applies_to IN ('training','license'));

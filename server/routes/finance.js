@@ -66,9 +66,34 @@ router.get('/uploads/:id', h(async (req, res) => {
 }));
 
 // ───────────────────────── Charges (what a student owes) ─────────────────────────
+const discounts = require('../discounts');
+
+/** Who may give discounts: the CEO switches it on or off per admin / receptionist. */
+router.get('/discount-access', h(async (req, res) => {
+  if (req.user.role !== 'ceo') throw forbidden('Only the CEO can do that');
+  res.json(await db.many(`SELECT id, full_name, username, role, can_give_discount FROM users WHERE role = ANY($1) AND status='active' ORDER BY array_position($1, role), full_name`, [discounts.GIVER_ROLES]));
+}));
+router.put('/discount-access/:id', h(async (req, res) => {
+  if (req.user.role !== 'ceo') throw forbidden('Only the CEO can do that');
+  const uid = id(req.params.id);
+  const allowed = req.body.allowed === true;
+  const u = await db.one(`UPDATE users SET can_give_discount=$2 WHERE id=$1 AND role = ANY($3) AND status='active' RETURNING id`, [uid, allowed, discounts.GIVER_ROLES]);
+  if (!u) throw notFound('Staff member');
+  await audit.log(req, allowed ? 'discount_access.granted' : 'discount_access.removed', 'user', uid, {});
+  await notify({ user: uid }, allowed
+    ? { title: 'You can now give discounts', body: 'The CEO has allowed you to give discounts, for example when approving a registration.', kind: 'info' }
+    : { title: 'Discount permission removed', body: 'The CEO has removed your permission to give discounts.', kind: 'info' });
+  res.json({ ok: true });
+}));
+
 router.post('/charges', requirePerm('charges.manage'), h(async (req, res) => {
   const student_id = id(req.body.student_id, 'Student');
   const kind = oneOf(req.body.kind, 'Type', ['license', 'permit', 'test', 'materials', 'other', 'discount'], { required: true });
+  // Discounts: only the CEO or staff the CEO allows; recorded against training or licence services.
+  if (kind === 'discount') {
+    const ch = await db.tx((c) => discounts.addDiscount(c, req, { student_id, amount: req.body.amount, applies_to: req.body.applies_to || 'training', reason: req.body.description }));
+    return res.status(201).json(ch);
+  }
   const description = str(req.body.description, 'Description', { required: true, max: 200 });
   let amount = money(req.body.amount, 'Amount', { required: true });
   if (kind === 'discount') amount = -amount;

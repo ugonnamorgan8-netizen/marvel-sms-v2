@@ -260,14 +260,20 @@ async function addCharge(sid, name) {
     title: `Add charge · ${name}`, submit: 'Add',
     body: html`<div class="form">
       ${pl.length ? html`<div class="field"><span>Quick pick</span><div class="row wrap">${pl.map((p, i) => html`<button type="button" class="btn xs" data-act="pick" data-i="${i}">${p.description} · ${naira(p.amount)}</button>`)}</div></div>` : ''}
-      ${field('Type', 'kind', { type: 'select', required: true, options: [['license', "Driver's licence"], ['permit', "Learner's permit"], ['test', 'Test fee'], ['materials', 'Materials'], ['other', 'Other'], ['discount', 'Discount (reduces balance)']] })}
+      ${field('Type', 'kind', { type: 'select', required: true, options: [['license', "Driver's licence"], ['permit', "Learner's permit"], ['test', 'Test fee'], ['materials', 'Materials'], ['other', 'Other'], ...(can('discount.give') ? [['discount', 'Discount (reduces what they pay)']] : [])] })}
+      <div data-disc hidden>${field('Discount applies to', 'applies_to', { type: 'select', options: [['training', 'Training (course fee)'], ['license', 'Licence services']] })}</div>
       ${field('Description', 'description', { required: true })}
       ${field('Amount (₦)', 'amount', { type: 'number', required: true, min: 1, step: '0.01' })}
-      <div class="callout warn small">${icon('info')}<div>Discounts ${S.me.role === 'ceo' ? 'apply immediately and are recorded in the audit trail.' : 'need CEO approval before they reduce the balance.'}</div></div></div>`,
+      ${can('discount.give') ? html`<div class="callout small" data-disc hidden>${icon('info')}<div>The discount applies at once and only this student sees it, on their Payments page.${S.me.role === 'ceo' ? '' : ' The CEO is notified.'}</div></div>` : ''}</div>`,
+    onOpen: (ov) => {
+      const f = ov.querySelector('form');
+      const sync = () => ov.querySelectorAll('[data-disc]').forEach((e) => { e.hidden = f.kind.value !== 'discount'; });
+      f.kind.addEventListener('change', sync); sync();
+    },
     acts: { pick: (t, _e, _c, ov) => { const p = pl[+t.dataset.i]; const f = ov.querySelector('form'); f.kind.value = p.kind; f.description.value = p.description; f.amount.value = p.amount; } },
     onSubmit: async (d, _f, close) => {
       const r = await post('/charges', { ...d, student_id: sid });
-      toast(r.status === 'pending_approval' ? 'Discount sent to CEO for approval' : 'Charge added', 'ok');
+      toast(d.kind === 'discount' ? 'Discount applied' : 'Charge added', 'ok');
       close(true);
     },
   });
