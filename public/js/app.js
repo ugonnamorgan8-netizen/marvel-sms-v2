@@ -120,6 +120,7 @@ function renderShell() {
         <a class="iconbtn" href="#/inbox" aria-label="Notifications">${icon('bell')}<span class="dot hide" id="bell-dot"></span></a>
         <a class="iconbtn" href="#/profile" aria-label="My profile" data-me-avatar="">${avatar(S.me)}</a>
       </header>
+      ${S.me.is_test ? html`<div class="test-banner" role="note">${icon('flag', 'sm')} <b>Test account.</b> ${S.me.role === 'student' ? "Nothing done here counts in the school's money records, reports or totals." : "You can look around but can't change anything."}</div>` : ''}
       <main class="page" id="view" tabindex="-1"></main>
     </div>
     <nav class="tabbar">${tabs.map((i) => html`<a href="#${i.path}" data-path="${i.path}">${icon(i.icon)}<span>${i.label.replace('My students', 'Students')}</span>${i.badge ? html`<span class="dot hide" data-badge="${i.path}"></span>` : ''}</a>`)}

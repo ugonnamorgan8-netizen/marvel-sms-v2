@@ -177,7 +177,7 @@ router.post('/external-enrolments/:id/retry', requirePerm('dssp.enrol'), h(async
 
 /** Who may share links: the CEO switches it on or off per staff member. */
 router.get('/enrol-access', ceoOnly, h(async (_req, res) => {
-  res.json(await db.many(`SELECT id, full_name, username, role, can_share_enrol FROM users WHERE role = ANY($1) AND status='active' ORDER BY array_position($1, role), full_name`, [SHARER_ROLES]));
+  res.json(await db.many(`SELECT id, full_name, username, role, can_share_enrol FROM users WHERE role = ANY($1) AND status='active' AND NOT is_test ORDER BY array_position($1, role), full_name`, [SHARER_ROLES]));
 }));
 router.put('/enrol-access/:id', ceoOnly, h(async (req, res) => {
   const uid = id(req.params.id);

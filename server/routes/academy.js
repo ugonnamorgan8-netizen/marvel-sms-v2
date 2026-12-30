@@ -242,7 +242,7 @@ router.get('/certificates', requirePerm('certificates.manage'), h(async (req, re
        FROM certificates c JOIN users u ON u.id=c.student_id JOIN student_profiles sp ON sp.user_id=c.student_id
        LEFT JOIN courses co ON co.id=sp.course_id LEFT JOIN users a ON a.id=c.approved_by LEFT JOIN users cb ON cb.id=c.compiled_by
       ORDER BY c.created_at DESC`);
-  const candidates = (await studentSummaries(`sp.training_status <> 'withdrawn' AND NOT EXISTS (SELECT 1 FROM certificates x WHERE x.student_id=u.id)`))
+  const candidates = (await studentSummaries(`sp.training_status <> 'withdrawn' AND NOT EXISTS (SELECT 1 FROM certificates x WHERE x.student_id=u.id)${require('../auth').seesTest(req.user) ? '' : ' AND NOT u.is_test'}`))
     .map((s) => ({ id: s.id, full_name: s.full_name, student_code: s.student_code, certificate_name: s.certificate_name,
       course_name: s.course_name, sessions_verified: s.sessions_verified, sessions_required: s.sessions_required,
       cbt_passed: !!s.cbt_passed, balance: s.balance, ...eligibility(s) }));

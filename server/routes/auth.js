@@ -103,7 +103,7 @@ router.get('/me', h(async (req, res) => {
   }
   res.json({
     user: { id: u.id, username: u.username, role: u.role, role_label: ROLE_LABEL[u.role], full_name: u.full_name,
-      phone: u.phone, email: u.email, avatar: u.avatar, must_change_password: u.must_change_password, student },
+      phone: u.phone, email: u.email, avatar: u.avatar, must_change_password: u.must_change_password, is_test: !!u.is_test, student },
     perms: [...permsFor(u.role), ...(require('./extenrol').canShare(u) ? ['enrol.share'] : []), ...(require('../discounts').canDiscount(u) ? ['discount.give'] : [])],
     bank: s.bank,
     auto_confirm: !!s.bank_feed?.enabled,

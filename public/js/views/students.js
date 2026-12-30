@@ -16,7 +16,7 @@ export async function list(ctx) {
     <form class="filters" data-form="search"><div class="search">${icon('search')}<input class="input" name="q" value="${q.q || ''}" placeholder="Search name, ID or phone"></div>
       <div class="seg">${STATUSES.map(([v, l]) => html`<a href="#/students${qs({ q: q.q, status: v })}" class="${(q.status || '') === v ? 'on' : ''}">${l}</a>`)}</div></form>
     <div class="card pad0">${table([
-      { label: 'Student', primary: true, render: (s) => html`<div class="row">${avatar(s, 'sm')}<div><div style="font-weight:600">${s.full_name}</div><div class="tiny muted">${s.student_code}</div></div></div>` },
+      { label: 'Student', primary: true, render: (s) => html`<div class="row">${avatar(s, 'sm')}<div><div style="font-weight:600">${s.full_name}</div><div class="tiny muted">${s.student_code}${s.is_test ? html` · <span class="badge warn">Test</span>` : ''}</div></div></div>` },
       { label: 'Course', render: (s) => s.course_name || '—' },
       ...(mine ? [] : [{ label: 'Instructor', render: (s) => s.instructor_name || html`<span class="muted">Unassigned</span>` }]),
       { label: 'Lessons', render: (s) => html`<div style="min-width:110px"><div class="tiny muted">${s.sessions_verified}/${s.sessions_required || '—'}</div>${progressBar(s.progress)}</div>` },

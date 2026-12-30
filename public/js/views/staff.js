@@ -21,7 +21,7 @@ export async function list(ctx) {
       { label: 'Today', render: (u) => (u.clock_in ? `In ${timeF(u.clock_in)}${u.clock_out ? ' · out ' + timeF(u.clock_out) : ''}` : html`<span class="muted">—</span>`) },
       { label: 'Last seen', render: (u) => ago(u.last_seen_at) },
       { label: 'Students', render: (u) => (u.role === 'instructor' ? u.active_students : '—') },
-      { label: 'Status', render: (u) => badge(u.status) },
+      { label: 'Status', render: (u) => html`${badge(u.status)}${u.is_test ? html` <span class="badge warn">Test</span>` : ''}` },
     ], rows, { onRow: 'open' })}</div>
     ${givers ? html`<div class="card pad0" style="margin-top:14px"><div class="card-head" style="padding:14px 16px 0"><h3>${icon('receipt', 'sm')} Who can give discounts</h3><span class="small muted">You always can</span></div>
       <p class="small muted" style="padding:0 16px">Switched on, they can add a discount when approving a registration or on a student's page. You're notified of each one.</p>

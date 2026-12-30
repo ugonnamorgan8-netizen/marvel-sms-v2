@@ -693,3 +693,24 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS can_give_discount boolean NOT NULL DE
 ALTER TABLE charges ADD COLUMN IF NOT EXISTS applies_to text;
 ALTER TABLE charges DROP CONSTRAINT IF EXISTS charges_applies_to_check;
 ALTER TABLE charges ADD CONSTRAINT charges_applies_to_check CHECK (applies_to IS NULL OR applies_to IN ('training','license'));
+
+-- ───── v3.15: test accounts, receipt check, part payments ─────
+-- Test accounts (for seeing what each dashboard looks like) never count in totals, reports or Oversight.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS is_test boolean NOT NULL DEFAULT false;
+-- What the student typed, what the receipt shows, and how the receipt was read.
+ALTER TABLE payments ADD COLUMN IF NOT EXISTS claimed_amount numeric(12,2);
+ALTER TABLE payments ADD COLUMN IF NOT EXISTS receipt_amount numeric(12,2);
+ALTER TABLE payments ADD COLUMN IF NOT EXISTS receipt_read text;
+ALTER TABLE payments DROP CONSTRAINT IF EXISTS payments_receipt_read_check;
+ALTER TABLE payments ADD CONSTRAINT payments_receipt_read_check CHECK (receipt_read IS NULL OR receipt_read IN ('labelled','headline','only','unreadable','not_image'));
+-- 'full' or 'part' (instalment). Set from the student's choice, corrected when the amount is less than what was due.
+ALTER TABLE payments ADD COLUMN IF NOT EXISTS payment_type text;
+ALTER TABLE payments DROP CONSTRAINT IF EXISTS payments_payment_type_check;
+ALTER TABLE payments ADD CONSTRAINT payments_payment_type_check CHECK (payment_type IS NULL OR payment_type IN ('full','part'));
+-- A CEO amount correction voids the old receipt and issues a new one that points back to it.
+ALTER TABLE payments ADD COLUMN IF NOT EXISTS corrects_payment_id int REFERENCES payments(id);
+
+CREATE OR REPLACE VIEW real_payments AS SELECT p.* FROM payments p JOIN users u ON u.id = p.student_id WHERE NOT u.is_test;
+CREATE OR REPLACE VIEW real_charges AS SELECT c.* FROM charges c JOIN users u ON u.id = c.student_id WHERE NOT u.is_test;
+CREATE OR REPLACE VIEW real_expenses AS SELECT e.* FROM expenses e JOIN users u ON u.id = e.recorded_by WHERE NOT u.is_test;
+CREATE OR REPLACE VIEW real_balances AS SELECT b.* FROM student_balances b JOIN users u ON u.id = b.student_id WHERE NOT u.is_test;

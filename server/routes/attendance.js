@@ -287,7 +287,7 @@ async function dailySummary(day) {
             (SELECT count(*) FROM presence_checks p WHERE p.attendance_id = a.id AND p.result IS NULL AND p.pushed_at < now() - make_interval(mins => $3::int))::int AS missed,
             (SELECT count(*) FROM presence_checks p WHERE p.attendance_id = a.id AND p.result = 'off_site')::int AS off_site
        FROM users u LEFT JOIN staff_attendance a ON a.user_id = u.id AND a.day = $1::date
-      WHERE u.role = ANY($2) AND u.status = 'active'`, [day, ROLES, cfg.check_window_min]);
+      WHERE u.role = ANY($2) AND u.status = 'active' AND NOT u.is_test`, [day, ROLES, cfg.check_window_min]);
   const absent = rows.filter((r) => !r.clock_in).length;
   const late = rows.filter((r) => r.clock_in && local(new Date(r.clock_in)).minutes > mins(cfg.work_start) + cfg.grace_min).length;
   const missed = rows.reduce((n, r) => n + (r.missed || 0), 0);

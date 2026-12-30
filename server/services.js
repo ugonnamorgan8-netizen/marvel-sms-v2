@@ -76,7 +76,7 @@ async function notify(to, { title, body, kind = 'info', link = null, by = null }
 /** Progress + balance snapshot for one or many students. */
 async function studentSummaries(whereSql = 'TRUE', params = []) {
   return db.many(
-    `SELECT u.id, u.full_name, u.username, u.phone, u.email, u.status, u.last_seen_at, u.created_at,
+    `SELECT u.id, u.full_name, u.username, u.phone, u.email, u.status, u.last_seen_at, u.created_at, u.is_test,
             CASE WHEN u.avatar_upload_id IS NOT NULL THEN 'up:' || u.avatar_upload_id ELSE u.avatar_preset END AS avatar,
             sp.student_code, sp.certificate_name, sp.training_status, sp.start_date, sp.expected_end_date,
             sp.instructor_id, sp.course_id, sp.license_class, sp.dssp_ref, sp.gender, sp.dob, sp.address,

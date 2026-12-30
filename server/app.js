@@ -120,6 +120,16 @@ api.use(async (req, _res, next) => {
   }
 });
 api.use(requireAuth);
+// Test staff accounts (for seeing what each dashboard looks like) can look but never change real records.
+// Their own notifications, phone push and profile still work. The test student account is not limited:
+// its records are flagged as test and never count in totals, reports or Oversight.
+const TEST_ALLOWED = /^\/(push\/|notifications\/read$|profile$)/;
+api.use((req, _res, next) => {
+  if (req.user?.is_test && req.user.role !== 'student' && !['GET', 'HEAD', 'OPTIONS'].includes(req.method) && !TEST_ALLOWED.test(req.path)) {
+    return next(new HttpError(403, "This is a test account. It can look around but can't change anything."));
+  }
+  next();
+});
 api.use(idempotency);
 api.use((req, _res, next) => {
   if (!process.env.VERCEL) jobs.maybeRunDaily(); // fire-and-forget; runs at most once per day (Vercel uses Cron instead)

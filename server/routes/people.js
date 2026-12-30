@@ -36,6 +36,7 @@ router.get('/students', requirePerm('students.view'), h(async (req, res) => {
     params.push(`%${String(req.query.q).toLowerCase()}%`);
     where.push(`(lower(u.full_name) LIKE $${params.length} OR lower(sp.student_code) LIKE $${params.length} OR u.phone LIKE $${params.length})`);
   }
+  if (!require('../auth').seesTest(req.user)) where.push('NOT u.is_test');
   const rows = await studentSummaries(where.join(' AND ') || 'TRUE', params);
   res.json(rows.map(decorate));
 }));
@@ -313,12 +314,12 @@ router.post('/students/:id/reset-password', requirePerm('students.manage'), h(as
 router.get('/staff', requirePerm('staff.view', 'students.manage', 'sessions.schedule'), h(async (req, res) => {
   const full = can(req.user, 'staff.view');
   const rows = await db.many(
-    `SELECT u.id, u.username, u.role, u.full_name, u.phone, u.email, u.status, u.last_login_at, u.last_seen_at, u.created_at,
+    `SELECT u.id, u.username, u.role, u.full_name, u.phone, u.email, u.status, u.last_login_at, u.last_seen_at, u.created_at, u.is_test,
             a.clock_in, a.clock_out, CASE WHEN u.avatar_upload_id IS NOT NULL THEN 'up:' || u.avatar_upload_id ELSE u.avatar_preset END AS avatar,
             (SELECT count(*) FROM student_profiles sp WHERE sp.instructor_id = u.id AND sp.training_status IN ('enrolled','in_training')) AS active_students
        FROM users u
        LEFT JOIN staff_attendance a ON a.user_id = u.id AND a.day = (now() AT TIME ZONE $1)::date
-      WHERE u.role <> 'student' AND u.status <> 'deleted' ${req.user.role === 'developer' ? '' : "AND u.role <> 'developer'"}
+      WHERE u.role <> 'student' AND u.status <> 'deleted' ${req.user.role === 'developer' ? '' : "AND u.role <> 'developer'"} ${require('../auth').seesTest(req.user) ? '' : 'AND NOT u.is_test'}
       ORDER BY array_position(ARRAY['developer','ceo','admin','receptionist','instructor'], u.role), u.full_name`, [db.TZ]);
   res.json(full ? rows : rows.filter((r) => r.role === 'instructor' && r.status === 'active')
     .map(({ id, full_name, role, active_students }) => ({ id, full_name, role, active_students })));

@@ -233,6 +233,7 @@ export const badge = (status, label) => html`<span class="badge ${STATUS_TONE[st
 export const FLAG_LABEL = {
   cash: 'Cash', no_proof: 'No receipt', large: 'Large amount', backdated: 'Back-dated', future_date: 'Future date',
   duplicate_reference: 'Duplicate ref', duplicate_proof: 'Same receipt reused', overpayment: 'Over balance', after_hours: 'After hours', not_on_statement: 'Not on statement',
+  amount_from_receipt: 'Amount read from receipt', receipt_unread: "Receipt couldn't be read", corrected: 'Corrected amount',
 };
 export const flags = (list = []) => list.map((f) => html`<span class="badge ${['duplicate_proof', 'duplicate_reference', 'not_on_statement'].includes(f) ? 'bad' : 'warn'}">${FLAG_LABEL[f] || f}</span>`);
 

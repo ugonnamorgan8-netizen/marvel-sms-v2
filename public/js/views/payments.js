@@ -12,7 +12,24 @@ const FLAG_HELP = {
   overpayment: 'Amount is more than the student owes.',
   after_hours: 'Confirmed outside working hours.',
   not_on_statement: 'Confirmed from a bank alert, but this transaction is not on the bank statement that was imported. Check it in the bank app.',
+  amount_from_receipt: 'The amount typed did not match the receipt, so the amount on the receipt was recorded.',
+  receipt_unread: "The receipt couldn't be read automatically. Check the amount on it yourself.",
+  corrected: 'The CEO corrected the amount of an earlier receipt.',
 };
+
+/** What the automatic receipt check found, in words staff can act on. */
+function receiptNote(p) {
+  if (!p.proof_id) return '';
+  const read = ['labelled', 'headline', 'only'].includes(p.receipt_read);
+  if (read && p.claimed_amount != null && Math.abs(p.claimed_amount - p.amount) >= 0.01) {
+    return html`<div class="callout warn">${icon('scan')}<div><b>Receipt shows ${naira(p.receipt_amount)}.</b> The student typed ${naira(p.claimed_amount)}, so ${naira(p.amount)} was recorded. Look at the receipt below before confirming.</div></div>`;
+  }
+  if (read) return html`<div class="callout ok small">${icon('check')}<div>Receipt check: the receipt shows ${naira(p.receipt_amount)}, which matches.</div></div>`;
+  if (p.receipt_read === 'unreadable') return html`<div class="callout warn small">${icon('alert')}<div>The receipt couldn't be read automatically. Check the amount on it yourself before confirming.</div></div>`;
+  if (p.receipt_read === 'not_image') return html`<div class="callout small">${icon('info')}<div>PDF receipt: check the amount on it yourself before confirming.</div></div>`;
+  if (p.status === 'pending') return html`<div class="callout small">${icon('info')}<div>Reading the receipt… reopen this payment in a moment to see what it shows.</div></div>`;
+  return '';
+}
 
 // ═════════ Staff: payments queue ═════════
 const VIEWS = [['pending', 'To verify'], ['confirmed', 'Confirmed'], ['flagged', 'Flagged'], ['unreconciled', 'Unreconciled'], ['all', 'All']];
@@ -81,12 +98,14 @@ export async function paymentDetail(id) {
   await modal({
     title: `${naira(p.amount)} · ${p.student_name}`, wide: true,
     body: html`<div class="stack">
-      <div class="row wrap" style="gap:6px">${badge(p.status)}${p.receipt_no ? html`<span class="badge brand">${p.receipt_no}</span>` : ''}${p.reconciled_at ? html`<span class="badge ok">Matched to bank by ${p.reconciled_by_name}</span>` : ''}</div>
+      <div class="row wrap" style="gap:6px">${badge(p.status)}${p.receipt_no ? html`<span class="badge brand">${p.receipt_no}</span>` : ''}${p.reconciled_at ? html`<span class="badge ok">Matched to bank by ${p.reconciled_by_name}</span>` : ''}${p.payment_type === 'part' ? html`<span class="badge info">Part payment</span>` : ''}</div>
+      ${receiptNote(p)}
       ${p.flags.length ? html`<div class="callout warn">${icon('flag')}<div class="stack tight">${p.flags.map((f) => html`<div><b>${FLAG_LABEL[f] || f}:</b> ${FLAG_HELP[f] || ''}</div>`)}</div></div>` : ''}
       ${mineSubmitted && pending ? html`<div class="callout">${icon('info')}<div>You recorded this payment, so someone else must confirm it (segregation of duties).</div></div>` : ''}
       <div class="kv k3">
         ${[['Student', `${p.student_name} (${p.student_code})`], ['Amount', naira(p.amount, 2)], ['Method', cap(p.method)], ['Paid on', dateF(p.paid_on)], ['Name on transfer', p.payer_name], ['Bank reference', p.bank_reference],
           ['Purpose', p.purpose], ['Submitted', `${p.submitted_via === 'student' ? 'By student' : 'By ' + (p.submitted_by_name || 'staff')} · ${dateTime(p.created_at)}`], [p.status === 'rejected' ? 'Rejected by' : 'Confirmed by', p.confirmed_by_name ? `${p.confirmed_by_name} · ${dateTime(p.confirmed_at)}` : '—']]
+          .concat(p.claimed_amount != null && Math.abs(p.claimed_amount - p.amount) >= 0.01 ? [['Amount the student typed', naira(p.claimed_amount, 2)]] : [])
           .map(([k, v]) => html`<div><span>${k}</span><b>${v || '—'}</b></div>`)}</div>
       ${p.note ? html`<p class="small muted">Note: ${p.note}</p>` : ''}
       ${p.reject_reason ? html`<div class="callout bad">${icon('x')}<div>Rejected: ${p.reject_reason}</div></div>` : ''}
@@ -98,6 +117,7 @@ export async function paymentDetail(id) {
     </div>`,
     foot: html`<div class="modal-foot" style="flex-wrap:wrap">
       ${p.status === 'confirmed' ? html`<button type="button" class="btn" data-act="receipt">${icon('download')} Receipt</button>` : ''}
+      ${p.status === 'confirmed' && s.role === 'ceo' ? html`<button type="button" class="btn" data-act="correct">${icon('pen')} Correct amount</button>` : ''}
       ${p.status === 'confirmed' && can('payments.confirm') ? html`<button type="button" class="btn danger" data-act="void">Void</button>` : ''}
       ${canConfirm ? html`<button type="button" class="btn danger" data-act="reject">Reject</button><button type="button" class="btn ok" data-act="confirm">${icon('check')} Confirm received</button>` : ''}
       ${!canConfirm && p.status !== 'confirmed' ? html`<button type="button" class="btn" data-act="__close">Close</button>` : ''}</div>`,
@@ -106,10 +126,11 @@ export async function paymentDetail(id) {
       confirm: async (_t, _e, close) => {
         const msg = p.method === 'cash' ? 'Confirm you have physically received this cash.' : `Confirm ${naira(p.amount)} has arrived in the school bank account. Check your bank app or alert first.`;
         const extra = s.role === 'ceo' ? html`<label class="check" style="margin-top:12px"><input type="checkbox" name="rec" checked> I've also matched it to the bank statement</label>` : '';
-        const r = await modal({ title: 'Confirm payment', submit: 'Confirm', tone: 'ok', body: html`<p class="muted">${msg}</p>${extra}`, onSubmit: (d, _f, c) => c(d) });
+        const r = await modal({ title: 'Confirm payment', submit: 'Confirm', tone: 'ok', body: html`<p class="muted">${msg}</p>
+          ${field('Amount received (₦)', 'amount', { type: 'number', required: true, min: 1, step: '0.01', value: p.amount, hint: 'Change it if the receipt or the bank shows a different amount. Anything less than what is owed is recorded as a part payment.' })}${extra}`, onSubmit: (d, _f, c) => c(d) });
         if (!r) return;
-        const out = await post(`/payments/${id}/confirm`, { reconciled: !!r.rec });
-        toast(`Confirmed · receipt ${out.receipt_no}`, 'ok');
+        const out = await post(`/payments/${id}/confirm`, { reconciled: !!r.rec, amount: Number(r.amount) });
+        toast(`Confirmed ${naira(out.amount)} · receipt ${out.receipt_no}`, 'ok');
         changed = true; close();
       },
       reject: async (_t, _e, close) => {
@@ -117,6 +138,14 @@ export async function paymentDetail(id) {
         if (!reason) return;
         await post(`/payments/${id}/reject`, { reason });
         toast('Payment rejected', 'ok'); changed = true; close();
+      },
+      correct: async (_t, _e, close) => {
+        const r = await modal({ title: 'Correct the amount', submit: 'Issue corrected receipt', body: html`<p class="small muted">Confirmed receipts can't be edited. Receipt ${p.receipt_no} (${naira(p.amount)}) will be voided and a new receipt issued for the correct amount. The student is told their new balance.</p>
+          ${field('Correct amount (₦)', 'amount', { type: 'number', required: true, min: 1, step: '0.01', value: p.receipt_amount || '' })}
+          ${field('Reason', 'reason', { required: true, placeholder: 'e.g. Receipt shows ₦40,000, not ₦90,000' })}`, onSubmit: (d, _f, c) => c(d) });
+        if (!r) return;
+        const out = await post(`/payments/${id}/correct`, { amount: Number(r.amount), reason: r.reason });
+        toast(`Corrected · new receipt ${out.receipt_no} for ${naira(out.amount)}`, 'ok'); changed = true; close();
       },
       void: async (_t, _e, close) => {
         const reason = await askReason('Void receipt', s.role === 'ceo' ? 'This cancels the receipt and adds the amount back to the balance.' : 'This request goes to the CEO for approval.', { ok: s.role === 'ceo' ? 'Void' : 'Request void' });
@@ -269,7 +298,8 @@ export async function studentPay(ctx) {
   const licFee = Number(me.license_fee || 0);
   // What each purpose costs right now (the student can still pay part of it).
   const licCharged = me.charges.filter((c) => c.kind === 'license' && c.status !== 'void').reduce((a, c) => a + c.amount, 0);
-  const owed = Math.max(0, s.balance);
+  // Payments still waiting for confirmation already cover part of the bill (same rule as the server).
+  const owed = Math.max(0, s.balance - pendingTotal);
   const trainingDue = Math.max(0, owed - (hasLicense ? licCharged : 0));
   const licenceDue = hasLicense ? Math.min(owed, licCharged) : licFee;
   // Discounts on licence services lower the licence part; training discounts are already inside the balance.
@@ -312,6 +342,11 @@ export async function studentPay(ctx) {
         ${auto ? html`<p class="small muted" style="margin:-4px 0 12px">Tell us about the transfer and it will be matched to you as soon as the bank alert arrives.</p>` : html`<p class="small muted" style="margin:-4px 0 12px">After transferring, fill this in and upload your receipt.</p>`}
         <form class="form" data-form="submit">
           <input type="hidden" name="purpose_kind" value="">
+          <div class="field"><label>Are you paying all of it?</label>
+            <div class="row wrap" style="gap:16px">
+              <label class="check"><input type="radio" name="payment_type" value="full" checked> Full payment</label>
+              <label class="check"><input type="radio" name="payment_type" value="part"> Part payment (instalment)</label></div>
+            <div class="hint" id="pt-left"></div></div>
           <div class="two">${field('Amount paid (₦)', 'amount', { type: 'number', required: true, min: 1, step: '0.01' })}
           ${field('Date of transfer', 'paid_on', { type: 'date', required: true, value: todayISO(), max: todayISO() })}</div>
           <div class="two">${field('Name on the transfer', 'payer_name', { required: true, value: S.me.full_name })}
@@ -323,7 +358,8 @@ export async function studentPay(ctx) {
     </div>
     <div class="card pad0"><div class="card-head" style="padding:14px 16px 0"><h3>My payments</h3></div>
       ${table([
-        { label: 'Amount', primary: true, render: (p) => html`<b>${naira(p.amount)}</b>${p.purpose ? html`<div class="tiny muted">${p.purpose}</div>` : ''}` },
+        { label: 'Amount', primary: true, render: (p) => html`<b>${naira(p.amount)}</b>${p.payment_type === 'part' ? html` <span class="badge info">Part payment</span>` : ''}${p.purpose ? html`<div class="tiny muted">${p.purpose}</div>` : ''}
+          ${p.claimed_amount != null && Math.abs(p.claimed_amount - p.amount) >= 0.01 ? html`<div class="tiny" style="color:var(--warn)">You entered ${naira(p.claimed_amount)}; ${p.receipt_amount ? `the receipt shows ${naira(p.receipt_amount)}` : 'corrected by the school'}</div>` : ''}` },
         { label: 'Date', render: (p) => dateF(p.paid_on) },
         { label: 'Status', render: (p) => html`${badge(p.status)}${p.reject_reason ? html`<div class="tiny" style="color:var(--bad)">${p.reject_reason}</div>` : ''}` },
         { label: 'Receipt', render: (p) => (p.status === 'confirmed' ? html`<button class="btn xs" data-act="receipt" data-id="${p.id}">${icon('download', 'sm')} ${p.receipt_no}</button>` : '—') },
@@ -333,6 +369,27 @@ export async function studentPay(ctx) {
   </div>`);
   wireUploads(ctx.el);
   const box = ctx.el.querySelector('#paybox');
+  // Full payment fills in what is owed for the chosen purpose; part payment leaves the amount to the student
+  // and shows what will still be owed. Typing less than what is owed switches to part payment.
+  let cur = null;
+  const amt = box.querySelector('input[name="amount"]');
+  const radio = (t) => box.querySelector(`input[name="payment_type"][value="${t}"]`);
+  const left = box.querySelector('#pt-left');
+  const showLeft = () => {
+    const owe = due[cur] || 0, a = Number(amt.value) || 0;
+    if (!cur || !owe) { left.textContent = ''; return; }
+    if (a > 0 && a < owe) { radio('part').checked = true; left.textContent = `Balance after this payment: ${naira(owe - a)}. You can pay the rest later.`; }
+    else if (a >= owe) { radio('full').checked = true; left.textContent = `This clears the ${naira(owe)} you owe for this.`; }
+    else left.textContent = radio('part').checked ? `You owe ${naira(owe)} for this. Enter the amount you paid.` : '';
+  };
+  const syncType = (fill) => {
+    const owe = due[cur] || 0;
+    if (radio('full').checked) { if (fill && owe) amt.value = owe; }
+    else if (fill) { amt.value = ''; }
+    showLeft();
+  };
+  box.querySelectorAll('input[name="payment_type"]').forEach((r) => r.addEventListener('change', () => { syncType(true); if (radio('part').checked) amt.focus(); }));
+  amt.addEventListener('input', showLeft);
   acts(ctx.el, {
     // Picking a purpose reveals the account to pay into, with the amount for that purpose filled in.
     purpose: (t) => {
@@ -343,7 +400,7 @@ export async function studentPay(ctx) {
       const label = PURPOSES.find((p) => p[0] === v)[1];
       const lab = box.querySelector('#pf-label'); if (lab) lab.textContent = label;
       const amt = box.querySelector('#pf-amt'); if (amt) amt.textContent = due[v] ? naira(due[v]) : '';
-      const inp = box.querySelector('input[name="amount"]'); if (due[v]) inp.value = due[v];
+      cur = v; syncType(true);
       box.scrollIntoView({ behavior: 'smooth', block: 'start' });
     },
     copy: async () => { await navigator.clipboard?.writeText(b.account_number); toast('Account number copied', 'ok'); },

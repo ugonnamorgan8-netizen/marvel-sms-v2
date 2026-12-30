@@ -56,7 +56,7 @@ async function runDaily(d) {
       await notify({ roles: ['ceo', 'developer'] }, { title: 'Bank feed is silent', body: 'No bank alert has reached the app for 3 days. Check the office phone forwarder or the Gmail script, or the school may have had no transfers.', kind: 'alert', link: '#/settings?tab=bankfeed' });
       out.bank_feed_stale = true;
     }
-    const waiting = await db.one(`SELECT count(*)::int AS n, coalesce(sum(amount),0) AS total FROM payments WHERE status='pending' AND method='transfer' AND created_at < now() - interval '24 hours'`);
+    const waiting = await db.one(`SELECT count(*)::int AS n, coalesce(sum(amount),0) AS total FROM real_payments WHERE status='pending' AND method='transfer' AND created_at < now() - interval '24 hours'`);
     if (waiting.n) await notify({ roles: ['receptionist', 'admin'] }, { title: 'Transfers not yet seen by the bank feed', body: `${waiting.n} reported transfer(s) are still unconfirmed after a day. Check the bank feed tab or confirm them by hand.`, kind: 'payment', link: '#/payments' });
     out.transfers_waiting = waiting.n;
   }
@@ -100,7 +100,7 @@ async function runDaily(d) {
   const dow = new Date(d + 'T12:00:00Z').getUTCDay();
   if (dow === 1) {
     const owing = await db.many(
-      `SELECT b.student_id, b.balance FROM student_balances b JOIN users u ON u.id = b.student_id
+      `SELECT b.student_id, b.balance FROM real_balances b JOIN users u ON u.id = b.student_id
         WHERE b.balance > 0 AND u.status = 'active'`
     );
     for (const o of owing) {
@@ -110,7 +110,7 @@ async function runDaily(d) {
   }
 
   // 5. Fraud watch: student-submitted payments waiting > 24h, lessons unconfirmed beyond window
-  const stale = await db.one(`SELECT count(*) AS n FROM payments WHERE status = 'pending' AND created_at < now() - interval '24 hours'`);
+  const stale = await db.one(`SELECT count(*) AS n FROM real_payments WHERE status = 'pending' AND created_at < now() - interval '24 hours'`);
   if (stale.n > 0) await notify({ role: 'ceo' }, { title: 'Payments awaiting confirmation', body: `${stale.n} payment(s) have been pending for over 24 hours.`, kind: 'alert', link: '#/payments?status=pending' });
   const unconfirmed = await db.one(
     `SELECT count(*) AS n FROM training_sessions WHERE status = 'completed' AND student_confirmed_at IS NULL

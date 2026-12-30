@@ -66,6 +66,8 @@ const PERMS = {
   'system.manage':        ['developer'],
   'accounts.delete':      ['developer', 'ceo'],
 };
+/** Test accounts are hidden from everyone except the developer and other test accounts. */
+const seesTest = (user) => !!user && (user.role === 'developer' || !!user.is_test);
 const permsFor = (role) => Object.keys(PERMS).filter((p) => PERMS[p].includes(role));
 const can = (user, perm) => !!user && (PERMS[perm] || []).includes(user.role);
 
@@ -104,7 +106,7 @@ async function loadUser(req, _res, next) {
   try {
     const p = jwt.verify(token, SECRET, JWT_OPTS);
     const u = await db.one(
-      `SELECT id, username, role, full_name, phone, email, status, must_change_password, token_version, created_at, can_share_enrol, can_give_discount,
+      `SELECT id, username, role, full_name, phone, email, status, must_change_password, token_version, created_at, can_share_enrol, can_give_discount, is_test,
               ${AVATAR_SQL('users')}
          FROM users WHERE id = $1`,
       [p.uid]
@@ -144,5 +146,5 @@ const requireRole = (...roles) => (req, _res, next) =>
 
 module.exports = {
   ROLES, STAFF, ROLE_LABEL, PERMS, MANAGEABLE, permsFor, can,
-  issue, clear, loadUser, requireAuth, requirePerm, requireRole, AVATAR_SQL,
+  issue, clear, loadUser, requireAuth, requirePerm, requireRole, AVATAR_SQL, seesTest,
 };

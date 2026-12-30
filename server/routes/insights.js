@@ -61,11 +61,11 @@ async function instructor(u) {
 async function receptionist(u) {
   const [today, pending, mine, counts, att, bank, certs] = await Promise.all([
     todaysSessions(),
-    db.many(`SELECT p.id, p.amount, p.method, p.created_at, p.flags, p.submitted_by, u.full_name AS student_name FROM payments p JOIN users u ON u.id=p.student_id WHERE p.status='pending' ORDER BY p.created_at LIMIT 8`),
-    db.one(`SELECT count(*) AS n, COALESCE(sum(amount),0) AS total FROM payments WHERE submitted_by=$1 AND ${LOCAL_DAY('created_at')} = ${TODAY}`, [u.id]),
+    db.many(`SELECT p.id, p.amount, p.method, p.created_at, p.flags, p.submitted_by, u.full_name AS student_name FROM real_payments p JOIN users u ON u.id=p.student_id WHERE p.status='pending' ORDER BY p.created_at LIMIT 8`),
+    db.one(`SELECT count(*) AS n, COALESCE(sum(amount),0) AS total FROM real_payments WHERE submitted_by=$1 AND ${LOCAL_DAY('created_at')} = ${TODAY}`, [u.id]),
     db.one(`SELECT count(*) FILTER (WHERE sp.training_status IN ('enrolled','in_training')) AS active,
                    count(*) FILTER (WHERE ${LOCAL_DAY('u.created_at')} = ${TODAY}) AS new_today
-              FROM users u JOIN student_profiles sp ON sp.user_id=u.id WHERE u.status <> 'deleted'`),
+              FROM users u JOIN student_profiles sp ON sp.user_id=u.id WHERE u.status <> 'deleted' AND NOT u.is_test`),
     attendance(u.id),
     db.one(`SELECT count(*)::int AS n, COALESCE(sum(amount),0) AS total FROM bank_alerts WHERE status='unmatched'`),
     db.one(`SELECT count(*)::int AS n FROM certificates WHERE status='pending'`),
@@ -76,17 +76,17 @@ async function receptionist(u) {
 async function opsNumbers() {
   return db.one(`
     SELECT
-      (SELECT count(*) FROM student_profiles WHERE training_status IN ('enrolled','in_training')) AS active_students,
-      (SELECT count(*) FROM student_profiles WHERE training_status='completed') AS awaiting_cert,
-      (SELECT count(*) FROM users WHERE role='student' AND date_trunc('month', created_at) = date_trunc('month', now())) AS new_this_month,
+      (SELECT count(*) FROM student_profiles sp JOIN users ru ON ru.id=sp.user_id AND NOT ru.is_test AND ru.status <> 'deleted' WHERE sp.training_status IN ('enrolled','in_training')) AS active_students,
+      (SELECT count(*) FROM student_profiles sp JOIN users ru ON ru.id=sp.user_id AND NOT ru.is_test AND ru.status <> 'deleted' WHERE sp.training_status='completed') AS awaiting_cert,
+      (SELECT count(*) FROM users WHERE role='student' AND NOT is_test AND status <> 'deleted' AND date_trunc('month', created_at) = date_trunc('month', now())) AS new_this_month,
       (SELECT count(*) FROM training_sessions WHERE status='scheduled' AND scheduled_at BETWEEN now() AND now() + interval '7 days') AS lessons_next_7,
       (SELECT count(*) FROM training_sessions WHERE status='completed' AND completed_at > now() - interval '7 days') AS lessons_done_7,
-      (SELECT count(*) FROM payments WHERE status='pending') AS pending_payments,
-      (SELECT count(*) FROM expenses WHERE status='pending') AS pending_expenses,
+      (SELECT count(*) FROM real_payments WHERE status='pending') AS pending_payments,
+      (SELECT count(*) FROM real_expenses WHERE status='pending') AS pending_expenses,
       (SELECT count(*) FROM certificates WHERE status='pending') AS pending_certs,
       (SELECT round(100.0 * count(*) FILTER (WHERE passed) / NULLIF(count(*),0)) FROM cbt_attempts WHERE submitted_at IS NOT NULL) AS cbt_pass_rate,
-      (SELECT COALESCE(sum(amount),0) FROM payments WHERE status='confirmed' AND date_trunc('month', paid_on) = date_trunc('month', ${TODAY})) AS revenue_month,
-      (SELECT COALESCE(sum(balance),0) FROM student_balances WHERE balance > 0) AS outstanding,
+      (SELECT COALESCE(sum(amount),0) FROM real_payments WHERE status='confirmed' AND date_trunc('month', paid_on) = date_trunc('month', ${TODAY})) AS revenue_month,
+      (SELECT COALESCE(sum(balance),0) FROM real_balances WHERE balance > 0) AS outstanding,
       (SELECT count(DISTINCT d.user_id) FROM daily_activity d JOIN users u ON u.id=d.user_id WHERE d.day=${TODAY} AND u.role='student') AS students_active_today,
       (SELECT count(DISTINCT d.user_id) FROM daily_activity d JOIN users u ON u.id=d.user_id WHERE d.day=${TODAY} AND u.role NOT IN ('student','developer')) AS staff_active_today`);
 }
@@ -100,23 +100,23 @@ async function ceo(u) {
   const [n, money, series, staff, approvals, flags, logins] = await Promise.all([
     opsNumbers(),
     db.one(`SELECT
-        (SELECT COALESCE(sum(amount),0) FROM payments WHERE status='confirmed' AND date_trunc('month', paid_on) = date_trunc('month', ${TODAY}) - interval '1 month') AS revenue_last_month,
-        (SELECT COALESCE(sum(amount),0) FROM expenses WHERE status='approved' AND date_trunc('month', spent_on) = date_trunc('month', ${TODAY})) AS expenses_month,
-        (SELECT COALESCE(sum(amount),0) FROM payments WHERE status='confirmed' AND reconciled_at IS NULL) AS unreconciled_total,
-        (SELECT count(*) FROM payments WHERE status='confirmed' AND reconciled_at IS NULL) AS unreconciled_count,
-        (SELECT COALESCE(sum(amount),0) FROM payments WHERE status='confirmed' AND method='cash' AND date_trunc('month', paid_on) = date_trunc('month', ${TODAY})) AS cash_month,
-        (SELECT COALESCE(sum(-amount),0) FROM charges WHERE kind='discount' AND status='active' AND date_trunc('month', created_at) = date_trunc('month', now())) AS discounts_month`),
+        (SELECT COALESCE(sum(amount),0) FROM real_payments WHERE status='confirmed' AND date_trunc('month', paid_on) = date_trunc('month', ${TODAY}) - interval '1 month') AS revenue_last_month,
+        (SELECT COALESCE(sum(amount),0) FROM real_expenses WHERE status='approved' AND date_trunc('month', spent_on) = date_trunc('month', ${TODAY})) AS expenses_month,
+        (SELECT COALESCE(sum(amount),0) FROM real_payments WHERE status='confirmed' AND reconciled_at IS NULL) AS unreconciled_total,
+        (SELECT count(*) FROM real_payments WHERE status='confirmed' AND reconciled_at IS NULL) AS unreconciled_count,
+        (SELECT COALESCE(sum(amount),0) FROM real_payments WHERE status='confirmed' AND method='cash' AND date_trunc('month', paid_on) = date_trunc('month', ${TODAY})) AS cash_month,
+        (SELECT COALESCE(sum(-amount),0) FROM real_charges WHERE kind='discount' AND status='active' AND date_trunc('month', created_at) = date_trunc('month', now())) AS discounts_month`),
     db.many(`WITH m AS (SELECT generate_series(date_trunc('month', ${TODAY}) - interval '5 months', date_trunc('month', ${TODAY}), interval '1 month')::date AS month)
              SELECT to_char(m.month, 'Mon') AS label,
-                    (SELECT COALESCE(sum(amount),0) FROM payments WHERE status='confirmed' AND date_trunc('month', paid_on) = m.month) AS income,
-                    (SELECT COALESCE(sum(amount),0) FROM expenses WHERE status='approved' AND date_trunc('month', spent_on) = m.month) AS expenses
+                    (SELECT COALESCE(sum(amount),0) FROM real_payments WHERE status='confirmed' AND date_trunc('month', paid_on) = m.month) AS income,
+                    (SELECT COALESCE(sum(amount),0) FROM real_expenses WHERE status='approved' AND date_trunc('month', spent_on) = m.month) AS expenses
                FROM m ORDER BY m.month`),
     db.many(`SELECT u.id, u.full_name, u.role, u.last_seen_at, a.clock_in, a.clock_out,
                     (SELECT count(*) FROM audit_log l WHERE l.actor_id=u.id AND ${LOCAL_DAY('l.at')} = ${TODAY}) AS actions_today
                FROM users u LEFT JOIN staff_attendance a ON a.user_id=u.id AND a.day=${TODAY}
-              WHERE u.role IN ('admin','receptionist','instructor') AND u.status='active' ORDER BY actions_today DESC, u.full_name`),
+              WHERE u.role IN ('admin','receptionist','instructor') AND u.status='active' AND NOT u.is_test ORDER BY actions_today DESC, u.full_name`),
     db.one(`SELECT count(*) AS n FROM approvals WHERE status='pending'`),
-    db.one(`SELECT count(*) AS n FROM payments WHERE cardinality(flags) > 0 AND status IN ('pending','confirmed') AND reconciled_at IS NULL`),
+    db.one(`SELECT count(*) AS n FROM real_payments WHERE cardinality(flags) > 0 AND status IN ('pending','confirmed') AND reconciled_at IS NULL`),
     db.one(`SELECT count(*) AS n FROM login_events WHERE NOT success AND at > now() - interval '24 hours'`),
   ]);
   const disputes = await db.one(`SELECT count(*) AS n FROM training_sessions WHERE disputed`);
@@ -163,13 +163,13 @@ router.get('/reports/financial.pdf', requirePerm('reports.view'), h(async (req, 
   const { from, to } = range(req);
   const [pays, exps, byMethod, byCat, outstanding] = await Promise.all([
     db.many(`SELECT p.receipt_no, p.paid_on, u.full_name, p.method, p.amount, cb.full_name AS confirmed_by, (p.reconciled_at IS NOT NULL) AS reconciled
-               FROM payments p JOIN users u ON u.id=p.student_id LEFT JOIN users cb ON cb.id=p.confirmed_by
+               FROM real_payments p JOIN users u ON u.id=p.student_id LEFT JOIN users cb ON cb.id=p.confirmed_by
               WHERE p.status='confirmed' AND p.paid_on BETWEEN $1 AND $2 ORDER BY p.paid_on, p.receipt_no`, [from, to]),
     db.many(`SELECT e.spent_on, e.category, e.description, e.amount, r.full_name AS recorded_by
-               FROM expenses e LEFT JOIN users r ON r.id=e.recorded_by WHERE e.status='approved' AND e.spent_on BETWEEN $1 AND $2 ORDER BY e.spent_on`, [from, to]),
-    db.many(`SELECT method, count(*) AS n, sum(amount) AS total FROM payments WHERE status='confirmed' AND paid_on BETWEEN $1 AND $2 GROUP BY method`, [from, to]),
-    db.many(`SELECT category, count(*) AS n, sum(amount) AS total FROM expenses WHERE status='approved' AND spent_on BETWEEN $1 AND $2 GROUP BY category ORDER BY total DESC`, [from, to]),
-    db.one(`SELECT COALESCE(sum(balance),0) AS total FROM student_balances WHERE balance > 0`),
+               FROM real_expenses e LEFT JOIN users r ON r.id=e.recorded_by WHERE e.status='approved' AND e.spent_on BETWEEN $1 AND $2 ORDER BY e.spent_on`, [from, to]),
+    db.many(`SELECT method, count(*) AS n, sum(amount) AS total FROM real_payments WHERE status='confirmed' AND paid_on BETWEEN $1 AND $2 GROUP BY method`, [from, to]),
+    db.many(`SELECT category, count(*) AS n, sum(amount) AS total FROM real_expenses WHERE status='approved' AND spent_on BETWEEN $1 AND $2 GROUP BY category ORDER BY total DESC`, [from, to]),
+    db.one(`SELECT COALESCE(sum(balance),0) AS total FROM real_balances WHERE balance > 0`),
   ]);
   const income = pays.reduce((a, p) => a + p.amount, 0);
   const spend = exps.reduce((a, e) => a + e.amount, 0);
@@ -195,7 +195,7 @@ router.get('/reports/financial.pdf', requirePerm('reports.view'), h(async (req, 
 
 router.get('/reports/students.pdf', requirePerm('reports.view'), h(async (req, res) => {
   const status = req.query.status || null;
-  const rows = await studentSummaries(status ? 'sp.training_status = $1' : 'TRUE', status ? [status] : []);
+  const rows = await studentSummaries(status ? 'sp.training_status = $1 AND NOT u.is_test' : 'NOT u.is_test', status ? [status] : []);
   const s = await getSettings();
   pdf.report(res, {
     school: s.school, title: 'Student Report', subtitle: `${rows.length} student(s)${status ? ' · ' + status : ''}`,
@@ -210,7 +210,7 @@ router.get('/reports/students.pdf', requirePerm('reports.view'), h(async (req, r
 }));
 
 router.get('/reports/outstanding.pdf', requirePerm('reports.view', 'payments.view'), h(async (req, res) => {
-  const rows = (await studentSummaries('b.balance > 0')).sort((a, b) => b.balance - a.balance);
+  const rows = (await studentSummaries('b.balance > 0 AND NOT u.is_test')).sort((a, b) => b.balance - a.balance);
   const s = await getSettings();
   pdf.report(res, {
     school: s.school, title: 'Outstanding Balances', subtitle: `${rows.length} student(s) owing`,
@@ -250,7 +250,7 @@ router.get('/reports/day-close.pdf', requirePerm('payments.view'), h(async (req,
   const day = date(req.query.date, 'Date') || (await db.one(`SELECT ${TODAY} AS d`)).d;
   const rows = await db.many(
     `SELECT p.created_at, p.receipt_no, u.full_name AS student, p.method, p.status, p.amount, sb.full_name AS recorded_by, cb.full_name AS confirmed_by
-       FROM payments p JOIN users u ON u.id=p.student_id LEFT JOIN users sb ON sb.id=p.submitted_by LEFT JOIN users cb ON cb.id=p.confirmed_by
+       FROM real_payments p JOIN users u ON u.id=p.student_id LEFT JOIN users sb ON sb.id=p.submitted_by LEFT JOIN users cb ON cb.id=p.confirmed_by
       WHERE ${LOCAL_DAY('p.created_at')} = $1 OR ${LOCAL_DAY('p.confirmed_at')} = $1 ORDER BY p.created_at`, [day]);
   const sum = (f) => rows.filter(f).reduce((a, r) => a + r.amount, 0);
   const s = await getSettings();
@@ -284,7 +284,7 @@ function csv(res, name, cols, rows) {
 
 /** DSSP/FRSC-friendly export of student records. */
 router.get('/reports/students.csv', requirePerm('reports.view'), h(async (req, res) => {
-  const rows = await studentSummaries();
+  const rows = await studentSummaries('NOT u.is_test');
   csv(res, 'students-dssp-export.csv',
     ['student_code', 'dssp_ref', 'certificate_name', 'full_name', 'gender', 'dob', 'phone', 'email', 'address', 'license_class', 'course_name',
       'start_date', 'expected_end_date', 'training_status', 'sessions_verified', 'sessions_required', 'cbt_passed', 'best_score', 'certificate_no', 'balance'], rows);
@@ -295,7 +295,7 @@ router.get('/reports/payments.csv', requirePerm('reports.view'), h(async (req, r
   const rows = await db.many(
     `SELECT p.id, p.receipt_no, p.paid_on, sp.student_code, u.full_name AS student, p.amount, p.method, p.status, p.bank_reference, p.payer_name,
             array_to_string(p.flags, ' ') AS flags, sb.full_name AS recorded_by, cb.full_name AS confirmed_by, p.confirmed_at, p.reconciled_at
-       FROM payments p JOIN users u ON u.id=p.student_id JOIN student_profiles sp ON sp.user_id=p.student_id
+       FROM real_payments p JOIN users u ON u.id=p.student_id JOIN student_profiles sp ON sp.user_id=p.student_id
        LEFT JOIN users sb ON sb.id=p.submitted_by LEFT JOIN users cb ON cb.id=p.confirmed_by
       WHERE p.paid_on BETWEEN $1 AND $2 ORDER BY p.paid_on`, [from, to]);
   csv(res, `payments-${from}-to-${to}.csv`, Object.keys(rows[0] || { id: 0 }), rows);
@@ -307,10 +307,10 @@ router.get('/oversight', requirePerm('oversight.view'), h(async (req, res) => {
   const s = await getSettings();
   const [flagged, voids, disputes, unverified, afterHours, staffActivity, failedLogins, discounts, bankChanges] = await Promise.all([
     db.many(`SELECT p.id, p.amount, p.method, p.status, p.flags, p.paid_on, u.full_name AS student_name, sb.full_name AS submitted_by_name, cb.full_name AS confirmed_by_name
-               FROM payments p JOIN users u ON u.id=p.student_id LEFT JOIN users sb ON sb.id=p.submitted_by LEFT JOIN users cb ON cb.id=p.confirmed_by
+               FROM real_payments p JOIN users u ON u.id=p.student_id LEFT JOIN users sb ON sb.id=p.submitted_by LEFT JOIN users cb ON cb.id=p.confirmed_by
               WHERE cardinality(p.flags) > 0 AND p.status IN ('pending','confirmed') AND p.reconciled_at IS NULL ORDER BY p.created_at DESC LIMIT 50`),
     db.many(`SELECT p.id, p.receipt_no, p.amount, p.status, COALESCE(p.void_reason, p.reject_reason) AS reason, u.full_name AS student_name, cb.full_name AS by_name, p.confirmed_at
-               FROM payments p JOIN users u ON u.id=p.student_id LEFT JOIN users cb ON cb.id=p.confirmed_by
+               FROM real_payments p JOIN users u ON u.id=p.student_id LEFT JOIN users cb ON cb.id=p.confirmed_by
               WHERE p.status IN ('voided','rejected') AND p.created_at > now() - interval '60 days' ORDER BY p.created_at DESC LIMIT 30`),
     db.many(`SELECT t.id, t.scheduled_at, t.student_feedback, s.full_name AS student_name, i.full_name AS instructor_name
                FROM training_sessions t JOIN users s ON s.id=t.student_id LEFT JOIN users i ON i.id=t.instructor_id WHERE t.disputed ORDER BY t.scheduled_at DESC LIMIT 30`),
@@ -320,16 +320,18 @@ router.get('/oversight', requirePerm('oversight.view'), h(async (req, res) => {
               ORDER BY t.completed_at DESC LIMIT 30`, [s.policy.session_confirm_hours || 48]),
     db.many(`SELECT l.at, l.actor_name, l.actor_role, l.action, l.entity, l.entity_id FROM audit_log l
               WHERE l.at > now() - interval '7 days' AND l.actor_role IN ('admin','receptionist','instructor','developer')
+                AND NOT EXISTS (SELECT 1 FROM users tu WHERE tu.id = l.actor_id AND tu.is_test)
                 AND (to_char(l.at AT TIME ZONE '${TZ}', 'HH24:MI') < $1 OR to_char(l.at AT TIME ZONE '${TZ}', 'HH24:MI') > $2)
                 AND l.action NOT LIKE 'attendance.%' ORDER BY l.id DESC LIMIT 40`, [s.policy.work_start, s.policy.work_end]),
     db.many(`SELECT actor_name, actor_role, count(*) AS actions,
                     count(*) FILTER (WHERE action LIKE 'payment.%') AS payment_actions,
                     count(*) FILTER (WHERE action IN ('payment.rejected','payment.voided','charge.discount','charge.voided')) AS sensitive
-               FROM audit_log WHERE at > now() - interval '7 days' AND actor_role IN ('admin','receptionist','instructor','developer')
+               FROM audit_log l WHERE at > now() - interval '7 days' AND actor_role IN ('admin','receptionist','instructor','developer')
+                AND NOT EXISTS (SELECT 1 FROM users tu WHERE tu.id = l.actor_id AND tu.is_test)
               GROUP BY actor_name, actor_role ORDER BY sensitive DESC, actions DESC`),
     db.many(`SELECT username, ip, at, reason FROM login_events WHERE NOT success AND at > now() - interval '7 days' ORDER BY at DESC LIMIT 30`),
     db.many(`SELECT c.amount, c.description, c.status, c.created_at, u.full_name AS student_name, cb.full_name AS by_name
-               FROM charges c JOIN users u ON u.id=c.student_id LEFT JOIN users cb ON cb.id=c.created_by
+               FROM real_charges c JOIN users u ON u.id=c.student_id LEFT JOIN users cb ON cb.id=c.created_by
               WHERE c.kind='discount' AND c.created_at > now() - interval '60 days' ORDER BY c.created_at DESC LIMIT 30`),
     db.many(`SELECT at, actor_name, actor_role, details FROM audit_log WHERE action='settings.bank_changed' ORDER BY id DESC LIMIT 10`),
   ]);

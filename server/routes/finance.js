@@ -71,7 +71,7 @@ const discounts = require('../discounts');
 /** Who may give discounts: the CEO switches it on or off per admin / receptionist. */
 router.get('/discount-access', h(async (req, res) => {
   if (req.user.role !== 'ceo') throw forbidden('Only the CEO can do that');
-  res.json(await db.many(`SELECT id, full_name, username, role, can_give_discount FROM users WHERE role = ANY($1) AND status='active' ORDER BY array_position($1, role), full_name`, [discounts.GIVER_ROLES]));
+  res.json(await db.many(`SELECT id, full_name, username, role, can_give_discount FROM users WHERE role = ANY($1) AND status='active' AND NOT is_test ORDER BY array_position($1, role), full_name`, [discounts.GIVER_ROLES]));
 }));
 router.put('/discount-access/:id', h(async (req, res) => {
   if (req.user.role !== 'ceo') throw forbidden('Only the CEO can do that');
@@ -180,6 +180,68 @@ async function autoMatch(row) {
   return row;
 }
 
+/** Keep serverless functions alive until background work finishes. */
+function later(p) {
+  if (process.env.VERCEL) { try { require('@vercel/functions').waitUntil(p); } catch { /* not on Vercel */ } }
+  return p;
+}
+
+/** What the student still owes for a purpose, leaving out other pending payments (same rule as the Payments page). */
+async function purposeDue(c, student_id, purpose_kind, excludeId = 0) {
+  const r = await c.one(
+    `SELECT b.balance - COALESCE((SELECT sum(amount) FROM payments WHERE student_id=$1 AND status='pending' AND id <> $2),0) AS owed,
+            COALESCE((SELECT sum(amount) FROM charges WHERE student_id=$1 AND kind='license' AND status='active'),0) AS lic
+       FROM student_balances b WHERE b.student_id=$1`, [student_id, excludeId]);
+  const owed = Math.max(0, Number(r?.owed || 0)), lic = Number(r?.lic || 0);
+  return purpose_kind === 'training' ? Math.max(0, owed - lic) : purpose_kind === 'license' ? Math.min(owed, lic) : owed;
+}
+const kindOf = (purpose) => (/^training \+/i.test(purpose || '') ? 'both' : /^licen[cs]e/i.test(purpose || '') ? 'license' : 'training');
+
+/**
+ * Reads the amount on the uploaded receipt (in the background, after the payment is saved).
+ * If it differs from what was typed, the receipt amount is recorded, the student is told what is
+ * still owed, and the payment is flagged so whoever confirms it sees both figures.
+ */
+async function checkReceipt(pid) {
+  try {
+    const p = await db.one(`SELECT p.*, up.data AS proof_data, up.mime AS proof_mime FROM payments p JOIN uploads up ON up.id = p.proof_id WHERE p.id=$1`, [pid]);
+    if (!p || p.status !== 'pending') return null;
+    if (!/^image\//.test(p.proof_mime || '')) {
+      await db.query(`UPDATE payments SET receipt_read='not_image' WHERE id=$1 AND status='pending'`, [pid]);
+      return null;
+    }
+    const r = await require('../receipt').readAmount(p.proof_data, p.proof_mime);
+    if (!r) {
+      await db.query(`UPDATE payments SET receipt_read='unreadable', flags = CASE WHEN 'receipt_unread' = ANY(flags) THEN flags ELSE array_append(flags, 'receipt_unread') END WHERE id=$1 AND status='pending'`, [pid]);
+      return null;
+    }
+    if (Math.abs(r.amount - p.amount) < 1) {
+      await db.query(`UPDATE payments SET receipt_amount=$2, receipt_read=$3 WHERE id=$1 AND status='pending'`, [pid, r.amount, r.how]);
+      return r;
+    }
+    const out = await db.tx(async (c) => {
+      const cur = await c.one(`SELECT * FROM payments WHERE id=$1 AND status='pending' FOR UPDATE`, [pid]);
+      if (!cur) return null;
+      const flags = [...new Set([...(await computeFlags(c, { ...cur, amount: r.amount }, pid)), ...cur.flags.filter((x) => ['after_hours'].includes(x)), 'amount_from_receipt'])];
+      const due = await purposeDue(c, cur.student_id, kindOf(cur.purpose), pid);
+      const type = r.amount < due ? 'part' : 'full';
+      await c.query(`UPDATE payments SET claimed_amount = COALESCE(claimed_amount, amount), amount=$2, receipt_amount=$2, receipt_read=$3, flags=$4, payment_type=$5 WHERE id=$1`,
+        [pid, r.amount, r.how, flags, type]);
+      await audit.log(null, 'payment.amount_from_receipt', 'payment', pid, { typed: cur.amount, receipt: r.amount, how: r.how }, c);
+      const left = Math.max(0, due - r.amount);
+      await notify({ user: cur.student_id }, { title: 'We read your receipt',
+        body: `Your receipt shows ${ngn(r.amount)} (you entered ${ngn(cur.amount)}), so ${ngn(r.amount)} has been recorded${type === 'part' ? ` as a part payment. After it's confirmed you'll still owe ${ngn(left)}` : ''}. If the receipt was read wrongly, tell the school office.`,
+        kind: 'payment', link: '#/pay' }, c);
+      return cur;
+    });
+    if (out && out.method === 'transfer') { try { await require('../bankfeed').matchPayment(pid); } catch (e) { console.error('[receipt] rematch failed', e.message); } }
+    return r;
+  } catch (e) {
+    console.error('[receipt] check failed', e.message);
+    return null;
+  }
+}
+
 /** Student says "I have paid". Proof is required unless the bank feed confirms transfers automatically. */
 router.post('/payments/submit', h(async (req, res) => {
   if (req.user.role !== 'student') throw forbidden();
@@ -194,6 +256,7 @@ router.post('/payments/submit', h(async (req, res) => {
     purpose_kind: oneOf(req.body.purpose_kind || 'training', 'Purpose of payment', ['training', 'license', 'both']), // older app versions sent no purpose
     purpose: str(req.body.purpose, 'Purpose', { max: 120 }),
     proof_id: num(req.body.proof_id, 'Receipt', { required: !feedOn, int: true, min: 1 }),
+    payment_type: oneOf(req.body.payment_type || 'full', 'Payment type', ['full', 'part']),
   };
   p.purpose = { training: 'Training', license: 'License services', both: 'Training + license services' }[p.purpose_kind] + (p.purpose ? ` — ${p.purpose}` : '');
   const licenseItem = ((await getSettings()).price_list || []).find((x) => x.kind === 'license');
@@ -207,17 +270,23 @@ router.post('/payments/submit', h(async (req, res) => {
         [p.student_id, licenseItem.description || 'License services', licenseItem.amount]);
     }
     const flags = await computeFlags(c, p);
+    const due = await purposeDue(c, p.student_id, p.purpose_kind);
+    if (p.payment_type === 'part' && due > 0 && p.amount >= due) throw bad(`A part payment must be less than the ${ngn(due)} you owe. Choose "Full payment" instead.`);
+    // Paying less than what's owed is a part payment, whatever was ticked.
+    const type = due > 0 && p.amount < due ? 'part' : p.payment_type;
     const r = await c.one(
-      `INSERT INTO payments (student_id, amount, method, paid_on, payer_name, bank_reference, purpose, proof_id, flags, submitted_by, submitted_via)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$1,'student') RETURNING *`,
-      [p.student_id, p.amount, p.method, p.paid_on, p.payer_name, p.bank_reference, p.purpose, p.proof_id, flags]);
+      `INSERT INTO payments (student_id, amount, method, paid_on, payer_name, bank_reference, purpose, proof_id, flags, submitted_by, submitted_via, payment_type)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$1,'student',$10) RETURNING *`,
+      [p.student_id, p.amount, p.method, p.paid_on, p.payer_name, p.bank_reference, p.purpose, p.proof_id, flags, type]);
     await audit.log(req, 'payment.submitted', 'payment', r.id, { amount: p.amount, flags }, c);
     if (!(feedOn && p.method === 'transfer')) {
       await notify({ roles: ['receptionist', 'admin', 'ceo'] }, { title: 'Payment to verify', body: `${req.user.full_name} reported a ${ngn(p.amount)} payment. Check the bank account and confirm.`, kind: 'payment', link: `#/payments?open=${r.id}`, by: req.user.id }, c);
     }
     return r;
   });
-  res.status(201).json(await autoMatch(row));
+  const out = await autoMatch(row);
+  if (out.proof_id && out.status === 'pending') later(checkReceipt(out.id));
+  res.status(201).json(out);
 }));
 
 /** Office records a payment made at the desk (POS/cash/transfer). */
@@ -251,7 +320,9 @@ router.post('/payments', requirePerm('payments.record'), h(async (req, res) => {
     }
     return r;
   });
-  res.status(201).json(await autoMatch(row));
+  const out = await autoMatch(row);
+  if (out.proof_id && out.status === 'pending') later(checkReceipt(out.id));
+  res.status(201).json(out);
 }));
 
 const PAY_SELECT = `
@@ -269,6 +340,7 @@ router.get('/payments', requirePerm('payments.view'), h(async (req, res) => {
   const w = [];
   const prm = [];
   const add = (sql, v) => { prm.push(v); w.push(sql.replace('?', `$${prm.length}`)); };
+  if (!require('../auth').seesTest(req.user)) w.push('NOT u.is_test');
   if (req.query.status) add('p.status = ?', req.query.status);
   if (req.query.student_id) add('p.student_id = ?', id(req.query.student_id, 'Student'));
   if (req.query.flagged === '1') w.push(`cardinality(p.flags) > 0 AND p.status <> 'rejected'`);
@@ -305,6 +377,14 @@ router.post('/payments/:id/confirm', requirePerm('payments.confirm'), h(async (r
     const p = await c.one('SELECT * FROM payments WHERE id=$1 FOR UPDATE', [pid]);
     if (!p) throw notFound('Payment');
     if (p.status !== 'pending') throw bad(`This payment is already ${p.status}`);
+    // Whoever confirms can set the amount to what the receipt/bank actually shows.
+    const fixed = req.body.amount == null || req.body.amount === '' ? null : money(req.body.amount, 'Amount received', { required: true });
+    if (fixed != null && Math.abs(fixed - p.amount) >= 0.01) {
+      const due = await purposeDue(c, p.student_id, kindOf(p.purpose), pid);
+      await c.query(`UPDATE payments SET claimed_amount = COALESCE(claimed_amount, amount), amount=$2, payment_type=$3 WHERE id=$1`, [pid, fixed, fixed < due ? 'part' : 'full']);
+      await audit.log(req, 'payment.amount_corrected', 'payment', pid, { from: p.amount, to: fixed }, c);
+      p.amount = fixed;
+    }
     if (p.submitted_by === req.user.id && req.user.role !== 'ceo') {
       throw forbidden('Segregation of duties: someone else must confirm a payment you recorded.');
     }
@@ -322,7 +402,8 @@ router.post('/payments/:id/confirm', requirePerm('payments.confirm'), h(async (r
         WHERE id=$1 RETURNING *`,
       [pid, receipt_no, req.user.id, flags, req.user.role === 'ceo' && req.body.reconciled === true]);
     await audit.log(req, 'payment.confirmed', 'payment', pid, { receipt_no, amount: p.amount, student_id: p.student_id, flags }, c);
-    await notify({ user: p.student_id }, { title: 'Payment confirmed', body: `We received ${ngn(p.amount)}. Receipt ${receipt_no} is ready to download.`, kind: 'payment', link: '#/pay' }, c);
+    const left = Math.max(0, Number((await c.one('SELECT balance FROM student_balances WHERE student_id=$1', [p.student_id]))?.balance || 0));
+    await notify({ user: p.student_id }, { title: 'Payment confirmed', body: `We received ${ngn(p.amount)}. Receipt ${receipt_no} is ready to download.${left > 0 ? ` Remaining balance: ${ngn(left)}.` : ' You have paid in full.'}`, kind: 'payment', link: '#/pay' }, c);
     // first payment moves the student into training
     await c.query(`UPDATE student_profiles SET training_status='in_training' WHERE user_id=$1 AND training_status='enrolled'`, [p.student_id]);
     return r;
@@ -371,6 +452,39 @@ router.post('/payments/:id/void', requirePerm('payments.confirm'), h(async (req,
   }
   await requestApproval(req, 'payment_void', pid, `Void receipt ${p.receipt_no} (${ngn(p.amount)}) for ${p.full_name}`, { student_id: p.student_id }, reason);
   res.json({ ok: true, pending: true });
+}));
+
+/**
+ * CEO only: a confirmed payment was recorded with the wrong amount. Confirmed receipts can't be edited,
+ * so the old receipt is voided and a new one is issued for the right amount, pointing back to it.
+ */
+router.post('/payments/:id/correct', h(async (req, res) => {
+  if (req.user.role !== 'ceo') throw forbidden('Only the CEO can correct a confirmed payment');
+  const pid = id(req.params.id);
+  const amount = money(req.body.amount, 'Correct amount', { required: true });
+  const reason = str(req.body.reason, 'Reason', { required: true, min: 5, max: 300 });
+  const out = await db.tx(async (c) => {
+    const p = await c.one(`SELECT * FROM payments WHERE id=$1 FOR UPDATE`, [pid]);
+    if (!p || p.status !== 'confirmed') throw bad('Only confirmed payments can be corrected');
+    if (Math.abs(amount - p.amount) < 0.01) throw bad('That is already the amount on this receipt');
+    await voidPayment(req, pid, `Amount corrected from ${ngn(p.amount)} to ${ngn(amount)}: ${reason}`, c);
+    const due = await purposeDue(c, p.student_id, kindOf(p.purpose));
+    const seq = (await c.one(`SELECT nextval('receipt_no_seq') AS n`)).n;
+    const receipt_no = `MR-${String(seq).padStart(6, '0')}`;
+    const flags = [...new Set([...p.flags.filter((x) => !['duplicate_proof', 'duplicate_reference', 'overpayment'].includes(x)), 'corrected'])];
+    const r = await c.one(
+      `INSERT INTO payments (student_id, amount, method, paid_on, payer_name, bank_reference, purpose, proof_id, flags, note, submitted_by, submitted_via,
+                             status, receipt_no, confirmed_by, confirmed_at, claimed_amount, receipt_amount, receipt_read, payment_type, corrects_payment_id)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'confirmed',$13,$14,now(),$15,$16,$17,$18,$19) RETURNING *`,
+      [p.student_id, amount, p.method, p.paid_on, p.payer_name, p.bank_reference, p.purpose, p.proof_id, flags,
+       `Corrects receipt ${p.receipt_no}: ${reason}`, p.submitted_by, p.submitted_via, receipt_no, req.user.id,
+       p.claimed_amount ?? p.amount, p.receipt_amount, p.receipt_read, amount < due ? 'part' : 'full', pid]);
+    await audit.log(req, 'payment.corrected', 'payment', r.id, { replaces: p.receipt_no, from: p.amount, to: amount, reason, receipt_no }, c);
+    const left = Math.max(0, Number((await c.one('SELECT balance FROM student_balances WHERE student_id=$1', [p.student_id]))?.balance || 0));
+    await notify({ user: p.student_id }, { title: 'Payment corrected', body: `Your payment has been corrected to ${ngn(amount)}. New receipt ${receipt_no} replaces ${p.receipt_no}.${left > 0 ? ` Remaining balance: ${ngn(left)}.` : ''}`, kind: 'payment', link: '#/pay' }, c);
+    return r;
+  });
+  res.json(out);
 }));
 
 async function voidPayment(req, pid, reason, c = null) {
