@@ -28,6 +28,7 @@ const DEFAULT_SETTINGS = {
   ],
   // Automatic payment confirmation from the school's bank alerts (SMS/email forwarded to the app).
   bank_feed: { enabled: false, auto_confirm: true, token_hash: null, token_hint: null, token_created_at: null, allowed_senders: [] },
+  assistant: { enabled: true, daily_messages: 60 },
   maintenance: { on: false, message: 'We are performing scheduled maintenance. Please check back shortly.' },
   jobs: { last_daily_run: null },
   lesson_plan: require('./lessonplan').DEFAULT_PLAN,

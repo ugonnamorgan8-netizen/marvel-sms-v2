@@ -17,6 +17,7 @@
   },
   "license": "UNLICENSED",
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.25.0",
     "@vercel/functions": "^4.0.8",
     "bcryptjs": "^3.0.3",
     "compression": "^1.8.2",

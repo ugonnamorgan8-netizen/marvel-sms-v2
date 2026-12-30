@@ -128,6 +128,7 @@ function renderShell() {
       <button data-act="more">${icon('grid')}<span>More</span><span class="dot hide" id="more-dot"></span></button></nav>
   </div>`);
   app.querySelector('[data-skip]').onclick = (e) => { e.preventDefault(); document.getElementById('view').focus(); };
+  import('./assistant.js').then((m) => m.mountAssistant()).catch(() => {});
   acts(app.querySelector('.shell'), {
     sync: () => { if (navigator.onLine) outbox.flush(); else toast('Still offline — changes will sync automatically once you reconnect'); },
     theme: (t) => {
@@ -311,6 +312,7 @@ export async function boot() {
 export async function logout() {
   await import('./push.js').then((m) => m.dropPushOnSignOut()).catch(() => {}); // a shared phone stops getting this person's alerts
   await post('/auth/logout').catch(() => {});
+  await import('./assistant.js').then((m) => m.unmountAssistant()).catch(() => {});
   await caches?.delete('marvel-api').catch(() => {});
   invalidate();
   S.me = null;

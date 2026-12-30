@@ -123,7 +123,7 @@ api.use(requireAuth);
 // Test staff accounts (for seeing what each dashboard looks like) can look but never change real records.
 // Their own notifications, phone push and profile still work. The test student account is not limited:
 // its records are flagged as test and never count in totals, reports or Oversight.
-const TEST_ALLOWED = /^\/(push\/|notifications\/read$|profile$)/;
+const TEST_ALLOWED = /^\/(push\/|notifications\/read$|profile$|assistant\/)/;
 api.use((req, _res, next) => {
   if (req.user?.is_test && req.user.role !== 'student' && !['GET', 'HEAD', 'OPTIONS'].includes(req.method) && !TEST_ALLOWED.test(req.path)) {
     return next(new HttpError(403, "This is a test account. It can look around but can't change anything."));
@@ -145,6 +145,7 @@ api.use(require('./routes/academy').router);
 api.use(require('./routes/insights').router);
 api.use(require('./routes/accounts').router);
 api.use(require('./routes/devtools').router);
+api.use(require('./routes/assistant').router);
 api.use(require('./routes/extenrol').router);
 api.use(require('./routes/public').router);
 api.use(require('./routes/bankfeed').router);

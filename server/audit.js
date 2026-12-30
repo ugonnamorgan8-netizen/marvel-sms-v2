@@ -52,6 +52,8 @@ async function log(req, action, entity, entityId, details = {}, client = null) {
     };
     const off = offlineAt(req);
     if (off) e.details = { ...e.details, offline_queued_at: off };
+    // Done for the person by the in-app assistant, after they tapped "Do it".
+    if (req?.headers?.['x-marvel-assistant'] === '1') e.details = { ...e.details, via: 'assistant' };
     const hash = digest(prev, e);
     await c.query(
       `INSERT INTO audit_log (at, actor_id, actor_role, actor_name, action, entity, entity_id, details, ip, user_agent, prev_hash, hash, alg)

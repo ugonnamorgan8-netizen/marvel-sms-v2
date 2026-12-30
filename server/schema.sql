@@ -611,6 +611,9 @@ BEGIN
   UPDATE notifications SET created_by = NULL WHERE created_by = uid;
   DELETE FROM daily_activity WHERE user_id = uid;
   DELETE FROM push_subscriptions WHERE user_id = uid;
+  DELETE FROM assistant_chats WHERE user_id = uid;
+  DELETE FROM assistant_usage WHERE user_id = uid;
+  DELETE FROM assistant_memory WHERE user_id = uid;
   DELETE FROM password_resets WHERE user_id = uid;
   DELETE FROM outbound_messages WHERE user_id = uid;
   UPDATE enquiries SET handled_by = NULL WHERE handled_by = uid;
@@ -725,3 +728,39 @@ ALTER TABLE training_sessions ADD CONSTRAINT training_sessions_plan_no_check CHE
 
 -- v3.17: the CEO can let other staff edit the lesson plan.
 ALTER TABLE users ADD COLUMN IF NOT EXISTS can_edit_plan boolean NOT NULL DEFAULT false;
+
+-- v3.18: the in-app assistant. Each person's conversations are kept exactly as the model returned them
+-- (append-only), with any actions waiting for the person's "Do it" in pending.
+CREATE TABLE IF NOT EXISTS assistant_chats (
+  id          serial PRIMARY KEY,
+  user_id     int NOT NULL REFERENCES users(id),
+  messages    jsonb NOT NULL DEFAULT '[]',
+  pending     jsonb,
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  updated_at  timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS assistant_chats_user ON assistant_chats (user_id, updated_at DESC);
+CREATE TABLE IF NOT EXISTS assistant_usage (
+  user_id       int NOT NULL REFERENCES users(id),
+  day           date NOT NULL,
+  messages      int NOT NULL DEFAULT 0,
+  model_calls   int NOT NULL DEFAULT 0,
+  input_tokens  bigint NOT NULL DEFAULT 0,
+  cached_tokens bigint NOT NULL DEFAULT 0,
+  output_tokens bigint NOT NULL DEFAULT 0,
+  PRIMARY KEY (user_id, day)
+);
+
+-- v3.18: the built-in assistant (used when there is no Claude key) and what it learns from each person.
+-- A conversation stays with the engine it started on. Memory is private to the person: wording → request.
+ALTER TABLE assistant_chats ADD COLUMN IF NOT EXISTS engine text NOT NULL DEFAULT 'claude';
+CREATE TABLE IF NOT EXISTS assistant_memory (
+  user_id    int NOT NULL REFERENCES users(id),
+  phrase     text NOT NULL,
+  intent     text NOT NULL,
+  uses       int NOT NULL DEFAULT 1,
+  taught     boolean NOT NULL DEFAULT false, -- true: the person tapped an option to say what they meant
+  last_used  timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (user_id, phrase)
+);
+ALTER TABLE assistant_memory ADD COLUMN IF NOT EXISTS taught boolean NOT NULL DEFAULT false;

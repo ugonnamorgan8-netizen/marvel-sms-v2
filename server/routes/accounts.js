@@ -66,6 +66,9 @@ async function erase(c, u) {
   if (ids.length) await c.query("UPDATE uploads SET data='\\x'::bytea, size=0, sha256='' WHERE id = ANY($1::int[])", [ids]);
   await c.query(`UPDATE enquiries SET full_name=$2, phone='—', email=NULL, details=NULL, message=NULL, username=NULL, password_hash=NULL, ip=NULL WHERE student_id=$1`, [u.id, label]);
   await c.query(`UPDATE push_subscriptions SET revoked_at=now() WHERE user_id=$1 AND revoked_at IS NULL`, [u.id]);
+  // Assistant conversations and what it learned can hold anything the person typed: wiped.
+  await c.query(`UPDATE assistant_chats SET messages='[]', pending=NULL WHERE user_id=$1`, [u.id]);
+  await c.query('DELETE FROM assistant_memory WHERE user_id=$1', [u.id]);
   await c.query(`UPDATE password_resets SET used_at=now() WHERE user_id=$1 AND used_at IS NULL`, [u.id]);
   if (u.full_name && u.full_name.length >= 3) {
     await c.query(`UPDATE notifications SET body=replace(body, $1, $2), title=replace(title, $1, $2) WHERE body LIKE '%'||$1||'%' OR title LIKE '%'||$1||'%'`, [u.full_name, label]);
