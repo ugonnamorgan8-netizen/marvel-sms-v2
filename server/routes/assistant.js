@@ -419,4 +419,4 @@ router.post('/assistant/chat/:id/continue', h(async (req, res) => {
   res.json({ ...view(chat), state: r.state, actions: r.clientActions });
 }));
 
-module.exports = { router, prepare, cleanPath, NO_WRITE, TOOLS, STATIC_PROMPT, rolePrompt };
+module.exports = { router, prepare, cleanPath, NO_WRITE, TOOLS, STATIC_PROMPT, rolePrompt, pagesFor };

@@ -25,41 +25,56 @@ const PHRASES = [
   [/\b(turn|switch|put)\s+(it\s+|them\s+|my\s+)?off\b|\bdisable\b|\bdeactivate\b|\bmute\b|\bsilence\b/g, ' off '],
   [/\bhome\s*screen\b/g, ' homescreen '], [/^\s*how\s+far\s*(boss|bro|sis|o+)?\s*[!?.]*\s*$/g, ' howfar '], [/\bwetin\b/g, ' what '],
   [/\b(dark|night)\s*mode\b/g, ' dark theme '], [/\b(light|day|bright)\s*mode\b/g, ' light theme '],
-  [/\bsign\s*-?\s*up\b/g, ' register '], [/\bhow\s+much\b/g, ' howmuch '],
+  [/\b(not|never|no\s+longer|isn'?t|aren'?t|doesn'?t|don'?t|didn'?t|won'?t|can'?t|cannot|couldn'?t|haven'?t|hasn'?t|wasn'?t)\s+(\w+\s+){0,2}?(work|working|show|showing|reflect|reflecting|come|coming|get|getting|receive|receiving|happen|happening|load|loading|open|opening|confirm|change|changed|count|counting|go|going|update|updating|see|find|sign|login|clock|clockin|reflected|attend|attended|pass|passed|accept|allow|let|send|sent|arrive|arrived|enter|load|loaded|play|ring|deliver|delivered|hold|held|approved|approve|reply|replied|respond)\b/g, (m) => ` problem ${m} `],
+  [/\b(refused|rejecting|error|errors|wrong|broken|stuck|too\s+far|problem|issue|issues|trouble|failed|failing|hacked|stolen|nothing\s+(has\s+)?(changed|happened|showed|showing|reflected|came)|someone\s+(is\s+|has\s+been\s+)?(using|used|entered|in)\s+my)\b/g, (m) => ` problem ${m} `],
+  [/\b(bank\s+)?account\s+(details|detail|number|no|num)\b|\bbank\s+account\b/g, ' bank number '], [/\bdownload\s+(the\s+|this\s+)?app\b/g, ' install app '],
+  [/\bi\s*'?\s*a?m\s+here\b/g, ' imhere '], [/\b(did|do|have|has)\s+we\s+(make|made|earn|earned|collect|collected)\b/g, ' money '],
+  [/\bsign(ed|ing)?\s*-?\s*up\b/g, ' register '], [/\b(go|going|dey\s+go|heading|off\s+to)\s+home\b/g, ' leave '],
+  [/\b(which|what)\s+account\s+(do|should|can|will|to)\s+(i\s+)?(pay|send|transfer)/g, ' bank number pay '], [/\bhow\s+much\b/g, ' howmuch '], [/\bprice\s*-?\s*list\b/g, ' price list '],
 ];
 const SYN = {
   notification: ['notification', 'notif', 'notifs', 'alert', 'push', 'reminder', 'ping'],
   enrol: ['enrol', 'enroll', 'enrolment', 'enrollment', 'enroling', 'enrolling', 'enrolled'],
   link: ['link', 'url'],
-  lesson: ['lesson', 'class', 'session', 'training', 'drive', 'driving'],
+  lesson: ['lesson', 'class', 'session', 'training', 'drive', 'driving', 'learn', 'learning', 'lecture', 'attend', 'attended'],
+  reflect: ['reflect', 'reflected', 'reflecting', 'reflection', 'credited', 'credit'],
   balance: ['balance', 'owe', 'owing', 'debt', 'debtor', 'outstanding', 'remaining', 'due', 'arrears', 'unpaid', 'left'],
-  pay: ['pay', 'paying', 'payment', 'paid', 'instalment', 'installment', 'transfer', 'deposit'],
+  pay: ['pay', 'paying', 'payment', 'paid', 'transfer', 'transferred', 'deposit', 'send', 'sent'],
+  part: ['instalment', 'installment', 'part', 'partial', 'half', 'once', 'full', 'fully', 'spread', 'split'],
+  mark: ['mark', 'percentage', 'percent', 'score', 'scored'],
+  again: ['again', 'retake', 'resit', 'repeat', 'retry', 'another'],
+  database: ['database', 'db', 'table', 'sql', 'query'],
+  history: ['history', 'record', 'records', 'list'],
+  location: ['location', 'gps', 'whereabout', 'tracking', 'track', 'tracked'],
+  contact: ['contact', 'reach', 'phone', 'address', 'office', 'located', 'call', 'email'],
   receipt: ['receipt', 'proof'],
   reject: ['rejected', 'reject', 'refused', 'declined', 'failed', 'bounced'],
-  fee: ['fee', 'charge', 'tuition', 'price', 'pricing'],
+  fee: ['fee', 'charge', 'tuition'],
+  price: ['price', 'pricing', 'cost', 'costing', 'pricelist', 'tariff', 'rate'],
+  course: ['course', 'package', 'programme', 'program', 'plan'],
   student: ['student', 'learner', 'trainee'],
   staff: ['staff', 'worker', 'employee', 'team'],
   register: ['registration', 'register', 'registered', 'application', 'applicant', 'enquiry', 'enquirie', 'signup'],
   exam: ['exam', 'cbt', 'quiz', 'theory'],
   test: ['test', 'testing'],
-  certificate: ['certificate', 'cert'],
-  approve: ['approval', 'approve', 'approving'],
+  certificate: ['certificate', 'cert', 'certified', 'certification', 'certify'],
+  approve: ['approval', 'approve', 'approving', 'accept', 'accepting', 'admit'],
   dark: ['dark', 'night'], light: ['light', 'bright'],
-  open: ['open', 'go', 'goto', 'take', 'navigate', 'show', 'view', 'see', 'display', 'where', 'find', 'locate', 'search', 'lookup'],
+  open: ['open', 'go', 'goto', 'take', 'navigate', 'show', 'view', 'see', 'display', 'where', 'find', 'search', 'lookup'],
   create: ['create', 'make', 'generate', 'new', 'produce', 'issue'],
   password: ['password', 'passcode', 'pwd'],
   photo: ['photo', 'picture', 'pic', 'avatar', 'dp', 'image'],
   today: ['today', 'todays', 'tonight'],
   week: ['week', 'weekly'],
   month: ['month', 'monthly'],
-  money: ['revenue', 'income', 'sale', 'money', 'earning', 'profit', 'made'],
+  money: ['revenue', 'income', 'sale', 'money', 'earning', 'profit'],
   report: ['report', 'statement', 'pdf', 'export', 'csv'],
   expense: ['expense', 'spending', 'spent', 'spend', 'fuel', 'diesel', 'petrol'],
   discount: ['discount', 'reduction', 'rebate'],
   next: ['next', 'upcoming', 'coming', 'future', 'tomorrow'],
   forget: ['forget', 'erase', 'clear', 'wipe', 'delete'],
   remember: ['remember', 'learned', 'learnt', 'memory', 'know'],
-  install: ['install', 'download', 'homescreen', 'app'],
+  install: ['install', 'homescreen'],
   tour: ['tour', 'walkthrough', 'onboarding', 'around'],
   hello: ['hi', 'hello', 'hey', 'howfar', 'morning', 'afternoon', 'evening', 'greeting'],
   thanks: ['thanks', 'thank', 'thx', 'tnx', 'appreciate', 'cheers'],
@@ -73,24 +88,24 @@ const SYN = {
   help: ['help', 'assist', 'capable', 'able', 'feature'],
   summary: ['summary', 'overview', 'doing', 'performance', 'figure', 'stat', 'statistic', 'numbers', 'dashboard'],
   who: ['who', 'whom', 'which'],
-  record: ['record', 'add', 'log', 'enter', 'capture'],
-  arrive: ['arrived', 'arrive', 'reached', 'resume', 'start', 'starting'],
+  record: ['add', 'log', 'enter', 'capture'],
+  arrive: ['arrived', 'arrive', 'reached', 'resume', 'start', 'starting', 'came', 'come'],
   leave: ['leaving', 'leave', 'going', 'close', 'closing', 'end', 'ending', 'finish'],
 };
 const STOP = new Set(('a an the to of and or is are am be been being i me my mine we us our you your it its this that these those '
   + 'please pls plz abeg kindly can could would will shall should do does did doing have has had for with from in at by as so just '
   + 'now want wants need needs like get got let tell give oga sir ma madam o oh ooo dey na make sure also any some there here about '
   + 'how what when why up into via than then them they their he she him her his hers ok okay yes no not dont don t can t s d ll re ve m '
-  + 'very really much many all every each was were if happen happens happened work works working way does'.split(' ').join(' ')).split(/\s+/));
+  + 'very really much many all every each was were if happen happens happened work works working way does but haven hasn isn aren wasn weren didn doesn won wouldn couldn shouldn didnt doesnt isnt cant wont made out'.split(' ').join(' ')).split(/\s+/));
 // Everyday words that are neither requests nor names (so they never get searched as a student's name).
 const IGNORE = new Set(('monday tuesday wednesday thursday friday saturday sunday january february march april may june july august september october '
-  + 'november december yesterday time people person group again already still yet well good great fine one two three first last latest recent '
-  + 'something anything everything someone anyone nothing thing things way right quick quickly fast asap urgent boss bro sis guy guys').split(/\s+/));
+  + 'november december yesterday time people person group already still yet well good great fine one two three first last latest recent '
+  + 'something anything everything someone anyone nothing thing things stuff matter matters way right quick quickly fast asap urgent boss bro sis guy guys').split(/\s+/));
 
 const CANON = new Map();
 for (const [c, list] of Object.entries(SYN)) for (const w of list) CANON.set(w, c);
-const stem = (w) => (w.length > 4 && w.endsWith('ies') ? w.slice(0, -3) + 'y' : w.length > 3 && w.endsWith('s') && !w.endsWith('ss') ? w.slice(0, -1) : w);
-const canon = (w) => CANON.get(w) || CANON.get(stem(w)) || stem(w);
+const stem = (w) => (w.length > 4 && w.endsWith('ies') ? w.slice(0, -3) + 'y' : w.length > 4 && /(ss|sh|ch|x)es$/.test(w) ? w.slice(0, -2) : w.length > 3 && w.endsWith('s') && !w.endsWith('ss') ? w.slice(0, -1) : w);
+const canon = (w) => CANON.get(w) || CANON.get(stem(w)) || (w.length > 5 && w.endsWith('ed') && (CANON.get(w.slice(0, -2)) || CANON.get(w.slice(0, -1)))) || stem(w);
 
 function rawWords(text) {
   let s = ' ' + String(text || '').toLowerCase().replace(/[’‘`]/g, "'") + ' ';
@@ -177,11 +192,11 @@ const INTENTS = [
     run: () => ({ text: "You're welcome! Anything else?" }) },
   { id: 'whoami', label: 'Who am I signed in as?', re: /\bwho\s+am\s+i\b|\bwhich\s+account\b|\bmy\s+(role|account\s+type)\b/i, must: ['profile'], ex: ['who am i', 'which account is this', 'my role', 'what account am i using', 'my account type'],
     run: (ctx) => ({ text: `You're signed in as **${ctx.user.full_name}** (@${ctx.user.username}), a${/^[aeiou]/i.test(ROLE_LABEL[ctx.user.role] || '') ? 'n' : ''} ${ROLE_LABEL[ctx.user.role] || ctx.user.role}${ctx.user.is_test ? ' test account' : ''}.` }) },
-  { id: 'date', label: "What's the date?", ex: ['what is the date today', 'what day is it', 'today date'],
+  { id: 'date', label: "What's the date?", not: ['lesson', 'course', 'price', 'part'], ex: ['what is the date today', 'what day is it', 'today date'],
     run: () => ({ text: `Today is ${new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: TZ })}.` }) },
 
   // ── This phone ──
-  { id: 'notif_on', label: 'Turn on notifications', ex: ['on notifications', 'i want notifications on my phone', 'get phone alerts', 'i am not getting notifications', 'push notifications', 'allow notifications'],
+  { id: 'notif_on', label: 'Turn on notifications', ex: ['on notifications', 'i want notifications on my phone', 'get phone alerts', 'push notifications', 'allow notifications'],
     must: ['notification'], not: ['off', 'test', 'inbox', 'unread'],
     run: () => ({ text: 'Tap the button below. When your phone asks, choose **Allow**.', feature: 'notifications_on' }),
     after: (ok, result) => (ok ? `${result} You'll now get lesson reminders, payment updates and school messages.` : null) },
@@ -197,7 +212,7 @@ const INTENTS = [
     run: () => ({ text: 'Light theme is on.', feature: 'theme_light' }) },
   { id: 'tour', label: 'Show me around the app', ex: ['start the tour', 'show me around', 'app tour', 'walk me through the app', 'replay the welcome tour'], must: ['tour'],
     run: () => ({ text: 'Starting the tour.', feature: 'start_tour' }) },
-  { id: 'install', label: 'Install the app', ex: ['install the app', 'add to homescreen', 'download the app', 'put the app on my phone'], must: ['install'],
+  { id: 'install', label: 'Install the app', ex: ['install the app', 'add to homescreen', 'download the app', 'put the app on my phone'], must: ['install'], re: /\b(put|add|get|keep|save)\s+(the\s+|this\s+)?app\s+(on|to|in)\b/i,
     run: () => ({ text: 'Tap the button to install Marvel SMS on this phone. On iPhone: Safari → Share → **Add to Home Screen**.', feature: 'install_app' }) },
   { id: 'signout', label: 'Sign out', ex: ['signout', 'sign me out', 'logout of the app', 'exit my account'], must: ['signout'],
     run: () => ({ text: 'Tap the button to sign out.', feature: 'sign_out' }) },
@@ -229,7 +244,7 @@ const INTENTS = [
       const w = waiting.length ? `\n${plural(waiting.length, 'payment')} of ${naira(waiting.reduce((a, p) => a + Number(p.amount), 0))} ${waiting.length === 1 ? 'is' : 'are'} waiting to be confirmed, so ${waiting.length === 1 ? "it isn't" : "they aren't"} counted yet.` : '';
       return { text: line + w, choices: s.balance > 0 ? [{ label: 'How do I pay?', intent: 'pay_how' }] : [] };
     } },
-  { id: 'my_payments', label: 'Has my payment been confirmed?', ex: ['my payments', 'did my payment go through', 'has my payment been confirmed', 'payment status', 'my receipts', 'my transfer received', 'why was my payment rejected', 'payment refused'],
+  { id: 'my_payments', label: 'Has my payment been confirmed?', ex: ['my payments', 'did my payment go through', 'has my payment been confirmed', 'payment status', 'my receipts', 'my transfer received', 'why was my payment rejected', 'payment refused', 'payment history', 'show my payment history'],
     who: isRole('student'), must: ['pay', 'receipt'], not: ['balance', 'bank', 'number'], how: -0.3,
     async run(ctx) {
       ctx.step('Checked your payments');
@@ -240,7 +255,7 @@ const INTENTS = [
         open: null,
       };
     } },
-  { id: 'pay_how', label: 'How do I pay?', ex: ['how do i pay', 'bank details', 'account number', 'school bank account', 'where do i pay', 'pay in instalments', 'pay my fees', 'i want to pay', 'part payment'],
+  { id: 'pay_how', label: 'How do I pay?', ex: ['how do i pay', 'bank details', 'account number', 'school bank account', 'where do i pay', 'pay my fees', 'i want to pay', 'where do i send the money', 'which account do i pay into'],
     who: isRole('student'), must: ['pay', 'fee', 'bank', 'number'], how: 0.15,
     async run(ctx) {
       const d = await ctx.get('/dashboard');
@@ -250,7 +265,7 @@ const INTENTS = [
         open: '/pay',
       };
     } },
-  { id: 'my_next_lesson', label: 'When is my next lesson?', ex: ['when is my next lesson', 'my next class', 'upcoming lessons', 'when do i drive next', 'my lessons', 'lessons to confirm'],
+  { id: 'my_next_lesson', label: 'When is my next lesson?', ex: ['when is my next lesson', 'my next class', 'when is my class', 'upcoming lessons', 'when do i drive next', 'my lessons', 'lessons to confirm'],
     who: isRole('student'), must: ['lesson', 'next'],
     async run(ctx) {
       ctx.step('Checked your lessons');
@@ -260,7 +275,7 @@ const INTENTS = [
       if (d.toConfirm?.length) parts.push(`You have ${plural(d.toConfirm.length, 'finished lesson')} to confirm. Confirmed lessons count towards your certificate.`);
       return { text: parts.join('\n'), open: d.toConfirm?.length ? '/sessions?view=awaiting' : null };
     } },
-  { id: 'my_progress', label: 'How far am I in my training?', ex: ['my progress', 'how many lessons have i done', 'am i ready for my certificate', 'how far am i in training', 'lessons left', 'when will i finish'],
+  { id: 'my_progress', label: 'How far am I in my training?', ex: ['my progress', 'how many lessons have i done', 'how far am i in training', 'lessons left', 'when will i finish'],
     who: isRole('student'), must: ['progress', 'lesson', 'certificate'],
     async run(ctx) {
       ctx.step('Checked your training');
@@ -279,7 +294,7 @@ const INTENTS = [
       const last = (d.attempts || []).find((a) => a.submitted_at);
       return { text: `${last ? `Your last result: **${last.percent}%** in ${last.title} (${last.passed ? 'passed' : 'not passed'}). ` : ''}Opening CBT. Pick an exam and tap Start when you're ready.`, open: '/cbt' };
     } },
-  { id: 'my_certificate', label: 'My certificate', ex: ['my certificate', 'download my certificate', 'when will i get my certificate', 'certificate status'],
+  { id: 'my_certificate', label: 'My certificate', ex: ['my certificate', 'download my certificate', 'certificate status'],
     who: isRole('student'), must: ['certificate'],
     run: () => ({ text: 'Opening My certificate. It shows what you still need, or the download button once it is issued.', open: '/my-certificate' }) },
 
@@ -290,7 +305,7 @@ const INTENTS = [
       const d = await ctx.get('/notifications/unread-count');
       return { text: d.n ? `You have **${plural(d.n, 'unread message')}**. Opening your inbox.` : 'No unread messages. Opening your inbox.', open: '/inbox' };
     } },
-  { id: 'password', label: 'Change my password', ex: ['change my password', 'reset my password', 'new password', 'i forgot my password', 'update password'], must: ['password'],
+  { id: 'password', label: 'Change my password', ex: ['change my password', 'reset my password', 'new password', 'update password'], must: ['password'],
     run: () => ({ text: "For your safety I never handle passwords. I've opened **My profile**: tap **Change password** there. (Changing it signs you out on your other devices.)", open: '/profile' }) },
   { id: 'photo', label: 'Change my profile picture', ex: ['change my profile picture', 'update my photo', 'change avatar', 'upload my picture'], must: ['photo'],
     run: () => ({ text: "Opening My profile. Tap your picture to upload a photo or choose an avatar.", open: '/profile' }) },
@@ -447,8 +462,8 @@ const INTENTS = [
       if (n.cbt_pass_rate != null) L.push(`CBT pass rate: ${n.cbt_pass_rate}%`);
       return { text: L.length ? list(L, 10) : 'Opening your home page.', open: L.length ? null : '/' };
     } },
-  { id: 'staff_today', label: 'Who has clocked in today?', ex: ['who clocked in today', 'staff on duty', 'who is at work', 'attendance today', 'who is late today', 'who is absent'],
-    who: (u) => can(u, 'attendance.view'), must: ['attendance', 'staff', 'clockin'], also: ['who', 'today'],
+  { id: 'staff_today', label: 'Who has clocked in today?', ex: ['who clocked in today', 'who came to work today', 'staff on duty', 'who is at work', 'attendance today', 'who is late today', 'who is absent'],
+    who: (u) => can(u, 'attendance.view'), must: ['attendance', 'staff', 'clockin', 'arrive'], also: ['who', 'today'],
     async run(ctx) {
       const t = lagosDay();
       ctx.step("Checked today's attendance");
@@ -464,7 +479,7 @@ const INTENTS = [
     who: (u) => can(u, 'payments.record'), must: ['pay'], also: ['record'],
     run: () => ({ text: "Opening Payments. Tap **Record payment**, pick the student and enter the amount. Someone else confirms it (you can't confirm your own).", open: '/payments' }) },
   { id: 'new_student', label: 'Register a new student', ex: ['register a new student', 'add a student', 'new student', 'enrol a new student', 'create student account'],
-    who: (u) => can(u, 'students.manage'), must: ['student'], also: ['create', 'register', 'record'], noRest: true,
+    who: (u) => can(u, 'students.manage'), must: ['student'], also: ['create', 'register', 'record'], noRest: true, how: -0.1,
     run: () => ({ text: 'Opening Students. Tap **New student** and fill in their details. Their licence details are needed for DSSP.', open: '/students' }) },
   { id: 'reports', label: 'Download a report', ex: ['download a report', 'financial report', 'export students', 'day close report', 'monthly report'],
     who: (u) => can(u, 'reports.view') || can(u, 'payments.view'), must: ['report'], same: 'open:/reports',
@@ -486,6 +501,12 @@ const INTENTS = [
       : { text: 'Opening System → Errors.', open: '/system?tab=errors' }) },
 ];
 
+// Everyday questions about how the app and the school work (knowledge.js), answered like any other request.
+for (const k of require('./knowledge')) {
+  INTENTS.push({ id: k.id, label: k.label, ex: k.q, who: k.who, re: k.re, same: k.same, kb: true,
+    run: async (ctx) => { const r = typeof k.a === 'function' ? await k.a(ctx) : k.a; return typeof r === 'string' ? { text: r } : { ...r }; } });
+}
+
 // Pages, as intents of their own ("open settings", "where is the audit trail").
 const PAGE_WORDS = {
   '/': ['home', 'home page', 'main page'], '/students': ['students list', 'all students', 'students page'], '/staff': ['staff list', 'staff page', 'all staff'],
@@ -497,7 +518,7 @@ const PAGE_WORDS = {
   '/settings': ['settings', 'settings page'], '/system': ['system', 'system console', 'developer console'], '/enrol-links': ['enrolment links page'],
   '/delete-accounts': ['delete accounts', 'delete an account', 'remove account'], '/profile': ['my profile', 'profile page', 'account settings'],
   '/settings?tab=bank': ['bank settings', 'school bank account details'], '/settings?tab=courses': ['courses settings', 'course list', 'courses'],
-  '/settings?tab=prices': ['price list', 'prices settings'], '/settings?tab=fleet': ['vehicles', 'fleet', 'cars list'], '/settings?tab=plan': ['lesson plan settings'],
+  '/settings?tab=prices': ['price list settings', 'edit price list page'], '/settings?tab=fleet': ['vehicles', 'fleet', 'cars list'], '/settings?tab=plan': ['lesson plan settings'],
   '/settings?tab=school': ['school details', 'school settings'], '/settings?tab=policy': ['policy settings', 'rules settings'], '/settings?tab=bankfeed': ['bank feed settings'],
   '/system?tab=errors': ['server errors page'], '/system?tab=logins': ['sign in history', 'failed signin'], '/system?tab=db': ['database', 'database tables'],
   '/system?tab=tools': ['commands', 'maintenance commands'], '/system?tab=accounts': ['all accounts'], '/sessions?view=awaiting': ['lessons waiting for confirmation'],
@@ -506,13 +527,17 @@ const TAB_BASE = (p) => p.split('?')[0];
 
 // ───────────────────────── Index ─────────────────────────
 const prep = (phrase) => [...new Set(rawWords(phrase).filter((w) => !STOP.has(w) && !/^\d+$/.test(w)).map(canon))];
+// The whole wording, small words included ("how does … work" vs "… now"), to break ties between close meanings.
+const rawSet = (phrase) => new Set(rawWords(phrase).map(canon));
+const jac = (x, y) => { let i = 0; for (const t of x) if (y.has(t)) i++; return i / ((x.size + y.size - i) || 1); };
 const VOCAB = new Set();
 const KNOWN_RAW = new Set();
 const remember = (phrase) => { for (const w of rawWords(phrase)) if (!STOP.has(w) && !/^\d+$/.test(w)) { KNOWN_RAW.add(w); VOCAB.add(canon(w)); } };
-for (const it of INTENTS) { it.exT = it.ex.map(prep); it.ex.forEach(remember); for (const k of ['must', 'also', 'not']) (it[k] || []).forEach((w) => VOCAB.add(w)); }
+for (const it of INTENTS) { it.exR = it.ex.map(rawSet); it.exT = it.ex.map(prep); it.ex.forEach(remember); for (const k of ['must', 'also', 'not']) (it[k] || []).forEach((w) => VOCAB.add(w)); }
 for (const words of Object.values(PAGE_WORDS)) words.forEach(remember);
 for (const [c, l] of Object.entries(SYN)) { VOCAB.add(c); l.forEach((w) => KNOWN_RAW.add(w)); }
 const PAGE_EX = Object.fromEntries(Object.entries(PAGE_WORDS).map(([p, l]) => [p, l.map(prep)]));
+const PAGE_RAW = Object.fromEntries(Object.entries(PAGE_WORDS).map(([p, l]) => [p, l.map(rawSet)]));
 
 // Inverse document frequency over all example phrases: rare words count more.
 const DF = new Map();
@@ -526,11 +551,20 @@ function fuzzy(w) {
   let best = null;
   let bd = max + 1;
   for (const k of KNOWN_RAW) {
-    if (Math.abs(k.length - w.length) > max || k[0] !== w[0]) continue;
+    if (Math.abs(k.length - w.length) > max || (k[0] !== w[0] && (w.length < 6 || k[1] !== w[1]))) continue;
     const d = lev(w, k, max);
     if (d < bd) { bd = d; best = k; }
   }
   return best;
+}
+/** Two known words written together ("pricelist", "clockin", "paymentlink"). */
+function split(w) {
+  if (w.length < 6) return null;
+  for (let i = 3; i <= w.length - 3; i++) {
+    const x = canon(w.slice(0, i)); const y = canon(w.slice(i));
+    if (VOCAB.has(x) && VOCAB.has(y) && !STOP.has(w.slice(0, i)) && !STOP.has(w.slice(i))) return [x, y];
+  }
+  return null;
 }
 /** Reads a message: known words (canonical), the rest (names, labels) and whether it's a question. */
 function analyse(text) {
@@ -540,11 +574,12 @@ function analyse(text) {
     if (STOP.has(w) || IGNORE.has(w) || /^\d+$/.test(w)) continue;
     let c = canon(w);
     if (!VOCAB.has(c)) { const f = fuzzy(w); if (f) c = canon(f); }
+    if (!VOCAB.has(c)) { const parts = split(w); if (parts) { parts.forEach((p) => toks.add(p)); continue; } }
     if (VOCAB.has(c)) toks.add(c); else rest.push(w);
   }
   const question = /\?\s*$/.test(text) || /^\s*(did|have|has|am|was|is|are|what|when|which|who|how|where|why|do|does|can|could|should)\b/i.test(text);
   const how = /^\s*(how|where)\b(?!\s+much|\s+many|\s+far)/i.test(text);
-  return { text, toks: [...toks], rest, question, how };
+  return { text, toks: [...toks], rest, question, how, raw: rawSet(text), problem: toks.has('problem') };
 }
 const key = (a) => [...a.toks].sort().join(' ').slice(0, 200);
 
@@ -561,14 +596,15 @@ function scoreIntent(it, a) {
   if (it.must && !it.must.some((t) => q.has(t)) && !(it.re && it.re.test(a.text))) return 0;
   if (it.not && it.not.some((t) => q.has(t))) return 0;
   if (it.needRest && !a.rest.length) return 0;
-  let s = Math.max(...it.exT.map((ex) => scoreEx(a, ex)));
-  if (it.re && it.re.test(a.text)) s = Math.max(s, 0.95);
+  let s = Math.max(...it.exT.map((ex, i) => scoreEx(a, ex) + 0.15 * jac(a.raw, it.exR[i])));
+  if (it.re && it.re.test(a.text)) s = Math.max(s, it.kb ? 1.2 : 0.95);
   if (it.how && a.how) s += it.how;
   if (it.also && it.also.some((t) => q.has(t))) s += 0.08;
   if (it.noRest && a.rest.length) s -= 0.15;
   if (it.act && a.question) s -= 0.15;
   if (it.ask && !a.question) s -= 0.2;
-  return Math.min(1, s);
+  if (a.problem && !it.kb && !it.exT.some((ex) => ex.includes('problem'))) s -= 0.25; // "not working" is a question, not a request
+  return s;
 }
 
 // ───────────────────────── The guide ─────────────────────────
@@ -659,7 +695,7 @@ function available(user, pagesFor) {
   const allowedBase = new Set(pages.map(([p]) => p));
   const pageIntents = Object.entries(PAGE_EX).filter(([p]) => allowedBase.has(TAB_BASE(p))).map(([p, exT]) => {
     const title = pages.find(([b]) => b === TAB_BASE(p))?.[1]?.replace(/\s*\(.*$/, '') || p;
-    return { id: `open:${p}`, label: `Open ${PAGE_WORDS[p][0].replace(/\bpage\b/, '').trim() || title}`, exT, page: p };
+    return { id: `open:${p}`, label: `Open ${PAGE_WORDS[p][0].replace(/\bpage\b/, '').trim() || title}`, exT, exR: PAGE_RAW[p], page: p };
   });
   return { its, pageIntents };
 }
@@ -694,6 +730,58 @@ function toMessage(intentId, r, steps) {
   if (r.action) content.push({ type: 'tool_use', id: toolId(intentId), name: 'do_action', input: { method: r.action.method, path: r.action.path, body_json: JSON.stringify(r.action.body || {}), summary: r.action.summary } });
   if (r.choices?.length) content.push({ type: 'choices', options: r.choices });
   return { content, stop_reason: content.some((b) => b.type === 'tool_use') ? 'tool_use' : 'end_turn', usage: null };
+}
+
+/**
+ * Decides what a message means (no side effects): an intent, a guide section, a few choices, or nothing.
+ * `mem` is the person's remembered wordings.
+ */
+function classify(a, text, user, { its, pageIntents, mem = [] }) {
+  const qs = new Set(a.toks);
+  const navBoost = qs.has('open') ? 0.1 : 0;
+  const cands = [
+    ...its.map((it) => ({ id: it.id, label: it.label, s: scoreIntent(it, a) })),
+    ...pageIntents.map((p) => ({ id: p.id, label: p.label, s: Math.max(...p.exT.map((ex, i) => scoreEx(a, ex) + 0.15 * jac(a.raw, p.exR[i]))) * 0.92 + navBoost - (a.problem ? 0.25 : 0) })),
+  ];
+  // What this person usually means by similar words.
+  const freq = {};
+  for (const m of mem) {
+    freq[m.intent] = (freq[m.intent] || 0) + m.uses;
+    const mt = new Set(m.phrase.split(' '));
+    const inter = a.toks.filter((t) => mt.has(t)).length;
+    const jac = inter / (new Set([...a.toks, ...mt]).size || 1);
+    if (m.taught && jac >= 0.6) { const c = cands.find((x) => x.id === m.intent); if (c) c.s = Math.max(c.s, 0.55 + 0.35 * jac); }
+  }
+  for (const c of cands) if (freq[c.id]) c.s += Math.min(0.05, 0.01 * freq[c.id]);
+  if (a.question) for (const c of cands) if (its.find((i) => i.id === c.id)?.kb) c.s += 0.04;
+  cands.sort((x, y) => y.s - x.s);
+  if (a.question && cands[0]?.id.startsWith('open:')) {
+    const kb = cands.find((c) => its.find((i) => i.id === c.id)?.kb);
+    if (kb && kb.s >= cands[0].s - 0.2) { cands.splice(cands.indexOf(kb), 1); cands.unshift(kb); kb.s = Math.max(kb.s, cands[1].s + 0.1); }
+  }
+  const [best, second] = cands;
+  const g = searchGuide(a, user);
+  const gTop = g[0]?.s || 0;
+  const guideStrong = gTop >= 4;
+
+  const sameThing = (x, y) => !!x && !!y && (x.id === y.same || y.id === x.same || x.same === y.id || (x.same && x.same === y.same));
+  for (const c of cands) c.same = its.find((i) => i.id === c.id)?.same;
+  const clear = best && best.s >= 0.6 && (best.s - (second?.s || 0) >= 0.1 || best.s >= 0.85 || sameThing(best, second));
+  const howTo = a.question && /^\s*(how|why|what happens|can i|can we|is it possible)/i.test(text);
+  const bestKb = !!its.find((i) => i.id === best?.id)?.kb;
+  const base = { best, second, g, gTop, cands };
+  if (clear && (bestKb || !(howTo && guideStrong && best.s < 0.8))) return { ...base, kind: 'intent', id: best.id };
+  if (guideStrong && (howTo || !best || best.s < 0.45)) {
+    const more = cands.filter((c) => c.s >= 0.4).slice(0, 2).map((c) => ({ label: c.label, intent: c.id }));
+    const alt = g.slice(1, 3).filter((x) => x.s >= gTop * 0.6).map((x) => ({ label: `Guide: ${DOCS[x.i].head.replace(/^[\d.]+\s*/, '')}`, intent: `guide:${x.i}` }));
+    return { ...base, kind: 'guide', id: `guide:${g[0].i}`, choices: [...more, ...alt].slice(0, 3) };
+  }
+  const opts = cands.filter((c) => c.s >= 0.3).slice(0, 3).map((c) => ({ label: c.label, intent: c.id }));
+  if (gTop >= 3) opts.push({ label: `Guide: ${DOCS[g[0].i].head.replace(/^[\d.]+\s*/, '')}`, intent: `guide:${g[0].i}` });
+  if (opts.length === 1 && opts[0].intent.startsWith('guide:')) return { ...base, kind: 'guide', id: opts[0].intent, choices: [] };
+  if (opts.length === 1 && best.s >= 0.45) return { ...base, kind: 'intent', id: best.id };
+  if (opts.length) return { ...base, kind: 'choices', choices: opts.slice(0, 4) };
+  return { ...base, kind: 'none' };
 }
 
 /**
@@ -780,28 +868,8 @@ async function think(messages, env) {
   }
 
   // 3. Score every request and page.
-  const qs = new Set(a.toks);
-  const navBoost = qs.has('open') ? 0.1 : 0;
-  const cands = [
-    ...its.map((it) => ({ id: it.id, label: it.label, s: scoreIntent(it, a) })),
-    ...pageIntents.map((p) => ({ id: p.id, label: p.label, s: Math.max(...p.exT.map((ex) => scoreEx(a, ex))) * 0.92 + navBoost })),
-  ];
-  // What this person usually means by similar words.
-  const freq = {};
-  for (const m of mem) {
-    freq[m.intent] = (freq[m.intent] || 0) + m.uses;
-    const mt = new Set(m.phrase.split(' '));
-    const inter = a.toks.filter((t) => mt.has(t)).length;
-    const jac = inter / (new Set([...a.toks, ...mt]).size || 1);
-    if (m.taught && jac >= 0.6) { const c = cands.find((x) => x.id === m.intent); if (c) c.s = Math.max(c.s, 0.55 + 0.35 * jac); }
-  }
-  for (const c of cands) if (freq[c.id]) c.s += Math.min(0.05, 0.01 * freq[c.id]);
-  cands.sort((x, y) => y.s - x.s);
-  const [best, second] = cands;
-  const g = searchGuide(a, user);
-  const gTop = g[0]?.s || 0;
-  const guideStrong = gTop >= 4;
-
+  const d = classify(a, text, user, { its, pageIntents, mem });
+  const { best, g, gTop } = d;
   // A name on its own, from staff: look the student up.
   if (!a.toks.length && a.rest.length && can(user, 'students.view') && !(best && best.s >= 0.9)) {
     const it = its.find((i) => i.id === 'find_student');
@@ -809,25 +877,13 @@ async function think(messages, env) {
     return toMessage('find_student', r, steps);
   }
 
-  const sameThing = (x, y) => !!x && !!y && (x.id === y.same || y.id === x.same || x.same === y.id || (x.same && x.same === y.same));
-  for (const c of cands) c.same = its.find((i) => i.id === c.id)?.same;
-  const clear = best && best.s >= 0.6 && (best.s - (second?.s || 0) >= 0.1 || best.s >= 0.85 || sameThing(best, second));
-  const howTo = a.question && /^\s*(how|why|what happens|can i|can we|is it possible)/i.test(text);
-  if (clear && !(howTo && guideStrong && best.s < 0.8)) {
-    await learn(user.id, k, best.id);
-    return toMessage(best.id, await runIntent(best.id), steps);
+  if (d.kind === 'intent') {
+    await learn(user.id, k, d.id);
+    return toMessage(d.id, await runIntent(d.id), steps);
   }
-  if (guideStrong && (howTo || !best || best.s < 0.45)) {
-    const more = cands.filter((c) => c.s >= 0.4).slice(0, 2).map((c) => ({ label: c.label, intent: c.id }));
-    const alt = g.slice(1, 3).filter((x) => x.s >= gTop * 0.6).map((x) => ({ label: `Guide: ${DOCS[x.i].head.replace(/^[\d.]+\s*/, '')}`, intent: `guide:${x.i}` }));
-    return toMessage(`guide:${g[0].i}`, { text: guideAnswer(g[0].i), choices: [...more, ...alt].slice(0, 3) }, steps);
-  }
-  // Not sure: offer the closest few. Picking one teaches it, for this person only.
-  const opts = cands.filter((c) => c.s >= 0.3).slice(0, 3).map((c) => ({ label: c.label, intent: c.id }));
-  if (gTop >= 3) opts.push({ label: `Guide: ${DOCS[g[0].i].head.replace(/^[\d.]+\s*/, '')}`, intent: `guide:${g[0].i}` });
-  if (opts.length === 1 && opts[0].intent.startsWith('guide:') && gTop >= 3) return toMessage(opts[0].intent, { text: guideAnswer(g[0].i) }, steps);
-  if (opts.length) return toMessage('_', { text: 'Did you mean one of these? Tap one and I\'ll remember what you meant next time.', choices: opts.slice(0, 4) }, steps);
+  if (d.kind === 'guide') return toMessage(`guide:${g[0].i}`, { text: guideAnswer(g[0].i), choices: d.choices }, steps);
+  if (d.kind === 'choices') return toMessage('_', { text: 'Did you mean one of these? Tap one and I\'ll remember what you meant next time.', choices: d.choices }, steps);
   return toMessage('_', { text: "Sorry, I didn't understand that. Try other words, like \"open payments\" or \"how do I confirm a payment?\", or tap one of these:", choices: sugg }, steps);
 }
 
-module.exports = { permsOf, think, suggestions, analyse, searchGuide, INTENTS, DOCS, key, available };
+module.exports = { permsOf, think, classify, suggestions, analyse, searchGuide, INTENTS, DOCS, key, available };
