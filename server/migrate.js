@@ -24,7 +24,21 @@ function grantsSql(app) {
     REVOKE UPDATE ON audit_log, login_events FROM ${r};
     GRANT DELETE ON idempotency_keys, rate_limits TO ${r};
     GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO ${r};
-    GRANT EXECUTE ON FUNCTION marvel_remove_account(int) TO ${r};`;
+    GRANT EXECUTE ON FUNCTION marvel_remove_account(int) TO ${r};
+    -- The developer's read-only query box runs as marvel_console: it can read every column except secrets
+    -- (password and PIN hashes, reset/share tokens, push keys, file bytes), and it can never write anything.
+    DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'marvel_console') THEN CREATE ROLE marvel_console NOLOGIN; END IF; END $$;
+    REVOKE ALL ON ALL TABLES IN SCHEMA public FROM marvel_console;
+    GRANT USAGE ON SCHEMA public TO marvel_console;
+    DO $$ DECLARE t record; cols text; BEGIN
+      FOR t IN SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_type IN ('BASE TABLE', 'VIEW') LOOP
+        SELECT string_agg(quote_ident(column_name), ', ') INTO cols FROM information_schema.columns
+         WHERE table_schema = 'public' AND table_name = t.table_name
+           AND column_name NOT IN ('password_hash', 'delete_pin_hash', 'token_hash', 'token', 'p256dh', 'auth', 'data');
+        IF cols IS NOT NULL THEN EXECUTE format('GRANT SELECT (%s) ON %I TO marvel_console', cols, t.table_name); END IF;
+      END LOOP;
+    END $$;
+    GRANT marvel_console TO ${r};`;
 }
 
 async function migrate({ quiet = false } = {}) {

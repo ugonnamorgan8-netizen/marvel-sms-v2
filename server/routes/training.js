@@ -118,16 +118,41 @@ function planChoice(v, planLen) {
   return num(v, 'Lesson in the plan', { int: true, min: 1, max: planLen });
 }
 
-router.get('/lesson-plan', h(async (_req, res) => {
-  res.json({ plan: await planOf(), modules: lessonplan.MODULES, default_plan: lessonplan.DEFAULT_PLAN });
+// The CEO always may edit the plan; admins, receptionists and instructors only when the CEO has switched it on for them.
+const PLAN_EDITOR_ROLES = ['admin', 'receptionist', 'instructor'];
+const canEditPlan = (u) => !!u && !u.is_test && (u.role === 'ceo' || (!!u.can_edit_plan && PLAN_EDITOR_ROLES.includes(u.role)));
+
+router.get('/lesson-plan', h(async (req, res) => {
+  res.json({ plan: await planOf(), modules: lessonplan.MODULES, default_plan: lessonplan.DEFAULT_PLAN, can_edit: canEditPlan(req.user) });
+}));
+
+/** Who else may edit the lesson plan (CEO only). */
+router.get('/lesson-plan-access', h(async (req, res) => {
+  if (req.user.role !== 'ceo') throw forbidden('Only the CEO can do that');
+  res.json(await db.many(`SELECT id, full_name, username, role, can_edit_plan FROM users WHERE role = ANY($1) AND status='active' AND NOT is_test ORDER BY array_position($1, role), full_name`, [PLAN_EDITOR_ROLES]));
+}));
+router.put('/lesson-plan-access/:id', h(async (req, res) => {
+  if (req.user.role !== 'ceo') throw forbidden('Only the CEO can do that');
+  const uid = id(req.params.id);
+  const allowed = req.body.allowed === true;
+  const u = await db.one(`UPDATE users SET can_edit_plan=$2 WHERE id=$1 AND role = ANY($3) AND status='active' AND NOT is_test RETURNING id`, [uid, allowed, PLAN_EDITOR_ROLES]);
+  if (!u) throw notFound('Staff member');
+  await audit.log(req, allowed ? 'lesson_plan_access.granted' : 'lesson_plan_access.removed', 'user', uid, {});
+  await notify({ user: uid }, allowed
+    ? { title: 'You can now edit the lesson plan', body: 'The CEO has allowed you to edit the school\'s lesson plan. Open Lessons → Edit lesson plan.', kind: 'info', link: '#/lesson-plan' }
+    : { title: 'Lesson plan permission removed', body: 'The CEO has removed your permission to edit the lesson plan.', kind: 'info' });
+  res.json({ ok: true });
 }));
 
 router.put('/lesson-plan', h(async (req, res) => {
-  if (req.user.role !== 'ceo') throw forbidden('Only the CEO can change the lesson plan');
+  if (!canEditPlan(req.user)) throw forbidden('Only the CEO, or staff the CEO has allowed, can change the lesson plan');
   let plan;
   try { plan = req.body.reset === true ? lessonplan.DEFAULT_PLAN : lessonplan.clean(req.body.plan); } catch (e) { throw bad(e.message); }
   await setSetting('lesson_plan', plan, req.user.id);
   await audit.log(req, 'settings.lesson_plan', 'settings', 'lesson_plan', { lessons: plan.length, reset: req.body.reset === true });
+  if (req.user.role !== 'ceo') {
+    await notify({ role: 'ceo' }, { title: 'Lesson plan changed', body: `${req.user.full_name} ${req.body.reset === true ? 'reset the lesson plan to the original 26 lessons' : `saved the lesson plan (${plan.length} lessons)`}.`, kind: 'info', link: '#/lesson-plan', by: req.user.id });
+  }
   res.json({ plan });
 }));
 

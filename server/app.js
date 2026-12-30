@@ -144,6 +144,7 @@ api.use(require('./routes/training').router);
 api.use(require('./routes/academy').router);
 api.use(require('./routes/insights').router);
 api.use(require('./routes/accounts').router);
+api.use(require('./routes/devtools').router);
 api.use(require('./routes/extenrol').router);
 api.use(require('./routes/public').router);
 api.use(require('./routes/bankfeed').router);

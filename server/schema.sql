@@ -722,3 +722,6 @@ ALTER TABLE training_sessions ADD COLUMN IF NOT EXISTS plan_no int;
 ALTER TABLE training_sessions ADD COLUMN IF NOT EXISTS plan_title text;
 ALTER TABLE training_sessions DROP CONSTRAINT IF EXISTS training_sessions_plan_no_check;
 ALTER TABLE training_sessions ADD CONSTRAINT training_sessions_plan_no_check CHECK (plan_no IS NULL OR plan_no BETWEEN 1 AND 60);
+
+-- v3.17: the CEO can let other staff edit the lesson plan.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS can_edit_plan boolean NOT NULL DEFAULT false;

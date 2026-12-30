@@ -606,4 +606,4 @@ router.post('/approvals/:id/decide', requirePerm('approvals.decide'), h(async (r
   res.json({ ok: true });
 }));
 
-module.exports = { router };
+module.exports = { router, checkReceipt };

@@ -3,7 +3,7 @@ import { can, S } from '../state.js';
 
 export async function system(ctx) {
   const tab = ctx.query.tab || 'health';
-  const T = html`<div class="tabs">${[['health', 'Health'], ['errors', 'Errors'], ['logins', 'Sign-ins'], ['activity', 'Daily activity'], ['accounts', 'Accounts']].map(([k, l]) => html`<a href="#/system?tab=${k}" class="${tab === k ? 'on' : ''}">${l}</a>`)}</div>`;
+  const T = html`<div class="tabs">${[['health', 'Health'], ['tools', 'Commands'], ['db', 'Database'], ['errors', 'Errors'], ['logins', 'Sign-ins'], ['activity', 'Daily activity'], ['accounts', 'Accounts']].map(([k, l]) => html`<a href="#/system?tab=${k}" class="${tab === k ? 'on' : ''}">${l}</a>`)}</div>`;
   const head = html`<div class="page-head"><div><h1>System</h1><p>Developer maintenance console. Your actions here are audited and visible to the CEO.</p></div></div>`;
   if (tab === 'errors') {
     const rows = await get('/system/errors');
@@ -24,6 +24,8 @@ export async function system(ctx) {
     return;
   }
   if (tab === 'accounts') return accounts(ctx, head, T);
+  if (tab === 'tools') return (await import('./devtools.js')).commands(ctx, html`${head}${T}`);
+  if (tab === 'db') return (await import('./devtools.js')).database(ctx, html`${head}${T}`);
   if (tab === 'activity') {
     const rows = await get('/system/activity');
     if (!ctx.isCurrent()) return;

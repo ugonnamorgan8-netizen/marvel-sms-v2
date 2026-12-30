@@ -72,24 +72,32 @@ async function erase(c, u) {
   }
 }
 
-router.post('/dev/accounts/:id/delete', ...devOnly, h(async (req, res) => {
-  const uid = id(req.params.id);
-  const pin = String(req.body.pin || '');
-  if (uid === req.user.id) throw bad('You cannot delete your own account');
+/**
+ * Checks the signed-in developer's or CEO's 4-digit PIN. Wrong PINs count towards a lockout and the other side is
+ * alerted when it locks. Used for account deletion and for changes made from the developer's database tools.
+ */
+async function verifyPin(req, pin, entity = 'user', entityId = null) {
+  pin = String(pin || '');
   const me = await db.one('SELECT delete_pin_hash, delete_pin_fails, delete_pin_locked_until FROM users WHERE id=$1', [req.user.id]);
-  if (!me.delete_pin_hash) throw bad('Create your delete PIN first');
+  if (!me.delete_pin_hash) throw bad('Create your PIN first (System → Accounts → Create PIN)');
   if (me.delete_pin_locked_until && new Date(me.delete_pin_locked_until) > new Date()) {
-    throw new HttpError(429, `Too many wrong PINs. Deletion is locked until ${new Date(me.delete_pin_locked_until).toLocaleTimeString('en-NG', { hour: '2-digit', minute: '2-digit', timeZone: db.TZ })}.`);
+    throw new HttpError(429, `Too many wrong PINs. PIN actions are locked until ${new Date(me.delete_pin_locked_until).toLocaleTimeString('en-NG', { hour: '2-digit', minute: '2-digit', timeZone: db.TZ })}.`);
   }
   if (!/^\d{4}$/.test(pin) || !(await bcrypt.compare(pin, me.delete_pin_hash))) {
     const fails = me.delete_pin_fails + 1;
     const lock = fails >= MAX_FAILS;
     await db.query(`UPDATE users SET delete_pin_fails=$2, delete_pin_locked_until=CASE WHEN $3 THEN now() + make_interval(mins => $4) END WHERE id=$1`, [req.user.id, lock ? 0 : fails, lock, LOCK_MIN]);
-    await audit.log(req, 'dev.delete_pin_wrong', 'user', uid, { attempt: fails, locked: lock });
-    if (lock) await notify(watcher(req), { title: 'Account deletion locked', body: `${MAX_FAILS} wrong delete PINs were entered on ${req.user.full_name}'s ${ROLE_NAME[req.user.role]} account. Deletion is locked for ${LOCK_MIN} minutes.`, kind: 'alert', link: '#/audit' });
-    throw bad(lock ? `Wrong PIN. Deletion is now locked for ${LOCK_MIN} minutes and the ${req.user.role === 'ceo' ? 'developer has' : 'CEO has'} been alerted.` : `Wrong PIN. ${MAX_FAILS - fails} attempt${MAX_FAILS - fails === 1 ? '' : 's'} left.`);
+    await audit.log(req, 'dev.delete_pin_wrong', entity, entityId, { attempt: fails, locked: lock });
+    if (lock) await notify(watcher(req), { title: 'PIN actions locked', body: `${MAX_FAILS} wrong PINs were entered on ${req.user.full_name}'s ${ROLE_NAME[req.user.role]} account. Deletions and database changes are locked for ${LOCK_MIN} minutes.`, kind: 'alert', link: '#/audit' });
+    throw bad(lock ? `Wrong PIN. PIN actions are now locked for ${LOCK_MIN} minutes and the ${req.user.role === 'ceo' ? 'developer has' : 'CEO has'} been alerted.` : `Wrong PIN. ${MAX_FAILS - fails} attempt${MAX_FAILS - fails === 1 ? '' : 's'} left.`);
   }
   await db.query('UPDATE users SET delete_pin_fails=0 WHERE id=$1', [req.user.id]);
+}
+
+router.post('/dev/accounts/:id/delete', ...devOnly, h(async (req, res) => {
+  const uid = id(req.params.id);
+  if (uid === req.user.id) throw bad('You cannot delete your own account');
+  await verifyPin(req, req.body.pin, 'user', uid);
   const out = await db.tx(async (c) => {
     const u = await c.one(`SELECT u.id, u.username, u.full_name, u.role, u.status, sp.student_code FROM users u LEFT JOIN student_profiles sp ON sp.user_id=u.id WHERE u.id=$1 FOR UPDATE OF u`, [uid]);
     if (!u || u.status === 'deleted') throw notFound('Account');
@@ -106,4 +114,4 @@ router.post('/dev/accounts/:id/delete', ...devOnly, h(async (req, res) => {
   res.json(out);
 }));
 
-module.exports = { router };
+module.exports = { router, verifyPin };

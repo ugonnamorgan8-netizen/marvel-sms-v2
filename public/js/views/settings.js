@@ -6,25 +6,15 @@ export async function settings(ctx) {
   const biz = can('settings.business');
   const tabs = [...(biz ? [['school', 'School'], ['bank', 'Payment account'], ['policy', 'Controls'], ['courses', 'Courses'], ['plan', 'Lesson plan'], ['prices', 'Price list']] : []), ...(can('bankfeed.setup') ? [['bankfeed', 'Bank feed']] : []), ...(biz || can('fleet.manage') ? [['fleet', 'Fleet']] : [])];
   const tab = tabs.some(([k]) => k === ctx.query.tab) ? ctx.query.tab : tabs[0][0];
-  const [st, courses, vehicles, feed, lp] = await Promise.all([biz ? get('/settings') : {}, biz && tab === 'courses' ? get('/courses') : [], tab === 'fleet' ? get('/vehicles') : [],
-    tab === 'bankfeed' ? get('/bank-feed-setup', { fresh: true }) : null, tab === 'plan' ? get('/lesson-plan', { fresh: true }) : null]);
+  const top = html`<div class="page-head"><div><h1>Settings</h1><p>${biz ? 'Business configuration' : 'Phone notifications'}</p></div></div>
+    <div class="tabs">${tabs.map(([k, l]) => html`<a href="#/settings?tab=${k}" class="${tab === k ? 'on' : ''}">${l}</a>`)}</div>`;
+  if (tab === 'plan') return (await import('./lessonplan.js')).renderPlanEditor(ctx, top);
+  const [st, courses, vehicles, feed] = await Promise.all([biz ? get('/settings') : {}, biz && tab === 'courses' ? get('/courses') : [], tab === 'fleet' ? get('/vehicles') : [],
+    tab === 'bankfeed' ? get('/bank-feed-setup', { fresh: true }) : null]);
   if (!ctx.isCurrent()) return;
   const save = async (key, body, msg = 'Saved') => { await put(`/settings/${key}`, body); toast(msg, 'ok'); if (key === 'bank') S.bank = body; if (key === 'school') S.school = body; ctx.reload(); };
   const p = st?.policy || {};
-  const KINDS = [['theory', 'Theory'], ['practical', 'Practical'], ['both', 'Theory + practical']];
-  const planRow = (l, i) => html`<div class="plan-row row" style="gap:8px;align-items:center;flex-wrap:wrap;padding:6px 0;border-top:1px solid var(--border)">
-    <span class="plan-no" style="width:26px;text-align:center;font-weight:650">${i + 1}</span>
-    <input class="input grow" style="min-width:220px" data-f="title" required maxlength="150" value="${l.title}">
-    <select class="input" style="max-width:230px" data-f="module"><option value="">No module</option>${Object.entries(lp.modules).map(([k, v]) => html`<option value="${k}" ${+k === l.module ? 'selected' : ''}>${k}. ${v}</option>`)}</select>
-    <select class="input" style="max-width:170px" data-f="kind">${KINDS.map(([k, v]) => html`<option value="${k}" ${k === l.kind ? 'selected' : ''}>${v}</option>`)}</select>
-    <button type="button" class="btn xs ghost" data-act="dellesson" aria-label="Remove lesson">${icon('x', 'sm')}</button></div>`;
   const body = {
-    plan: () => html`<div class="stack" style="max-width:920px">
-      <p class="small muted">The school's lesson plan, built on the 21 modules of the FRSC DSSP driver education curriculum (modules 12 and 19–21 are for executive, motorcycle, tanker and earthmoving courses, so they're left out). New lessons are booked in this order, and instructors confirm which lesson they taught. Changing a title only affects lessons booked afterwards.</p>
-      <form class="card form" data-form="plan"><div id="lp">${lp.plan.map((l, i) => planRow(l, i))}</div>
-        <div class="row wrap" style="gap:8px;margin-top:12px"><button type="button" class="btn sm" data-act="addlesson">${icon('plus', 'sm')} Lesson</button>
-          <button type="button" class="btn sm ghost" data-act="resetplan">Reset to the original 26 lessons</button><span class="grow"></span>
-          <button class="btn primary" type="submit">Save lesson plan</button></div></form></div>`,
     school: () => html`<form class="card form" data-form="school" style="max-width:640px">
       ${field('School name', 'name', { required: true, value: st.school.name })}${field('Tagline', 'tagline', { value: st.school.tagline })}
       ${field('Address', 'address', { value: st.school.address })}<div class="two">${field('Phone', 'phone', { value: st.school.phone })}${field('Email', 'email', { type: 'email', value: st.school.email })}</div>
@@ -61,8 +51,7 @@ export async function settings(ctx) {
         { label: 'Status', render: (v) => badge(v.status) },
       ], vehicles, { onRow: can('fleet.manage') ? 'vehicle' : null, emptyMsg: 'No vehicles yet' })}</div>`,
   };
-  ctx.el.innerHTML = String(html`<div class="page-head"><div><h1>Settings</h1><p>${biz ? 'Business configuration' : 'Phone notifications'}</p></div></div>
-    <div class="tabs">${tabs.map(([k, l]) => html`<a href="#/settings?tab=${k}" class="${tab === k ? 'on' : ''}">${l}</a>`)}</div>${body[tab]()}`);
+  ctx.el.innerHTML = String(html`${top}${body[tab]()}`);
 
   const saveFeed = async (body, msg = 'Saved') => { const r = await put('/bank-feed-setup', body); toast(msg, 'ok'); S.autoConfirm = !!r.enabled; return r; };
   forms(ctx.el, {
@@ -75,10 +64,6 @@ export async function settings(ctx) {
         ${row('Amount', r.amount ? naira(r.amount) : null)}${row('Student ID', r.student_code ? `${r.student_code}${r.student ? ' · ' + r.student.full_name : ' · no such student'}` : 'Not in narration (staff will assign)')}
         ${row('Payer', r.payer)}${row('Reference', r.reference)}${row('Account', r.account_hint ? `…${r.account_hint} ${r.account_ok ? '✓ school account' : '✗ NOT the school account'}` : null)}
         ${row('Narration', r.narration)}</div>`);
-    },
-    plan: async () => {
-      const plan = [...ctx.el.querySelectorAll('#lp .plan-row')].map((r) => ({ title: r.querySelector('[data-f=title]').value.trim(), module: +r.querySelector('[data-f=module]').value || null, kind: r.querySelector('[data-f=kind]').value }));
-      await put('/lesson-plan', { plan }); toast(`Lesson plan saved (${plan.length} lessons)`, 'ok'); ctx.reload();
     },
     school: (d) => save('school', d),
     bank: (d) => save('bank', d, 'Payment account updated'),
@@ -104,19 +89,6 @@ export async function settings(ctx) {
       ctx.reload();
     },
     cpcode: async (t) => { await navigator.clipboard?.writeText(ctx.el.querySelector('#' + t.dataset.for).textContent); toast('Copied', 'ok'); },
-    addlesson: () => {
-      const box = ctx.el.querySelector('#lp');
-      box.insertAdjacentHTML('beforeend', String(planRow({ title: '', module: null, kind: 'practical' }, box.children.length)));
-      box.lastElementChild.querySelector('input').focus();
-    },
-    dellesson: (t) => {
-      t.closest('.plan-row').remove();
-      ctx.el.querySelectorAll('#lp .plan-no').forEach((n, i) => { n.textContent = i + 1; });
-    },
-    resetplan: async () => {
-      if (!(await confirmBox('Reset the lesson plan?', 'Your edits are replaced by the original 26 lessons. Lessons already booked keep their topics.', { ok: 'Reset' }))) return;
-      await put('/lesson-plan', { reset: true }); toast('Lesson plan reset', 'ok'); ctx.reload();
-    },
     addprice: () => {
       const pl = ctx.el.querySelector('#pl');
       pl.insertAdjacentHTML('beforeend', String(priceRow({ kind: 'other', description: '', amount: 0 }, pl.children.length)));

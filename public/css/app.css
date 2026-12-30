@@ -700,3 +700,6 @@ label.loading { opacity: .6; pointer-events: none; }
 .plan-list .plan-no { width: 26px; height: 26px; flex: none; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 650; background: var(--surface-2); }
 .plan-list li.done .plan-no { background: color-mix(in srgb, var(--ok, #1e9e55) 22%, transparent); }
 .plan-list li.todo .small { opacity: .8; }
+
+/* v3.17: locked fields in the developer record editor */
+.modal .field .input[disabled] { opacity: .55; cursor: not-allowed; }

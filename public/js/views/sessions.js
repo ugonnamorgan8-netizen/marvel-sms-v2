@@ -21,7 +21,8 @@ export async function list(ctx) {
 
   ctx.el.innerHTML = String(html`
     <div class="page-head"><div><h1>Lessons</h1><p>${student ? 'Your driving lessons' : S.me.role === 'instructor' ? 'Your teaching schedule' : 'All scheduled lessons'}</p></div>
-      ${can('sessions.schedule') ? html`<button class="btn primary" data-act="new">${icon('plus')} Schedule lesson</button>` : ''}</div>
+      <div class="row wrap" style="gap:8px">${!student && (S.me.role === 'ceo' || S.me.can_edit_plan) ? html`<a class="btn" href="#/lesson-plan">${icon('layers')} Edit lesson plan</a>` : ''}
+      ${can('sessions.schedule') ? html`<button class="btn primary" data-act="new">${icon('plus')} Schedule lesson</button>` : ''}</div></div>
     <div class="filters"><div class="seg">${VIEWS.map(([k, l]) => html`<a href="#/sessions?view=${k}" class="${v === k ? 'on' : ''}">${l}</a>`)}</div></div>
     ${student ? planCard(planData.plan, allMine, { open: false }) : ''}
     ${student && v === 'upcoming' ? html`<div class="callout small" style="margin-bottom:14px">${icon('info')}<div>After each lesson, your instructor marks it complete and you <b>confirm it took place</b>. Only confirmed lessons count toward your progress.</div></div>` : ''}

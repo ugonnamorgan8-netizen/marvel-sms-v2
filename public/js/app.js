@@ -39,6 +39,7 @@ const ROUTES = [
   ['/oversight', V('oversight', 'oversight'), 'Oversight', 'oversight.view'],
   ['/audit', V('oversight', 'auditTrail'), 'Audit trail', 'audit.view'],
   ['/settings', V('settings', 'settings'), 'Settings'],
+  ['/lesson-plan', V('lessonplan', 'lessonPlanPage'), 'Lesson plan'],
   ['/system', V('system', 'system'), 'System', 'system.manage'],
   ['/enrol-links', V('extenrol', 'enrolLinks'), 'Enrolment links', 'enrol.share'],
   ['/delete-accounts', V('system', 'deleteAccountsPage'), 'Delete accounts', 'accounts.delete'],
