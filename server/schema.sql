@@ -714,3 +714,11 @@ CREATE OR REPLACE VIEW real_payments AS SELECT p.* FROM payments p JOIN users u 
 CREATE OR REPLACE VIEW real_charges AS SELECT c.* FROM charges c JOIN users u ON u.id = c.student_id WHERE NOT u.is_test;
 CREATE OR REPLACE VIEW real_expenses AS SELECT e.* FROM expenses e JOIN users u ON u.id = e.recorded_by WHERE NOT u.is_test;
 CREATE OR REPLACE VIEW real_balances AS SELECT b.* FROM student_balances b JOIN users u ON u.id = b.student_id WHERE NOT u.is_test;
+
+-- ───── v3.16: lesson plan ─────
+-- Which lesson of the school's plan (Settings → Lesson plan) a lesson covers. The title is copied in,
+-- so past lessons keep their topic even if the CEO edits the plan later.
+ALTER TABLE training_sessions ADD COLUMN IF NOT EXISTS plan_no int;
+ALTER TABLE training_sessions ADD COLUMN IF NOT EXISTS plan_title text;
+ALTER TABLE training_sessions DROP CONSTRAINT IF EXISTS training_sessions_plan_no_check;
+ALTER TABLE training_sessions ADD CONSTRAINT training_sessions_plan_no_check CHECK (plan_no IS NULL OR plan_no BETWEEN 1 AND 60);

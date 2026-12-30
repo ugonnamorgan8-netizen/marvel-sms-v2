@@ -692,3 +692,11 @@ label.loading { opacity: .6; pointer-events: none; }
 
 /* v3.15 test-account banner */
 .test-banner { margin: 0; padding: 8px 16px; font-size: 13px; background: color-mix(in srgb, var(--warn, #e0a100) 16%, transparent); border-bottom: 1px solid color-mix(in srgb, var(--warn, #e0a100) 40%, transparent); display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+
+/* v3.16 lesson plan */
+.plan-card summary { list-style: none; } .plan-card summary::-webkit-details-marker { display: none; }
+.plan-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.plan-list li { display: flex; gap: 10px; align-items: center; padding: 8px 0; border-top: 1px solid var(--border); }
+.plan-list .plan-no { width: 26px; height: 26px; flex: none; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 650; background: var(--surface-2); }
+.plan-list li.done .plan-no { background: color-mix(in srgb, var(--ok, #1e9e55) 22%, transparent); }
+.plan-list li.todo .small { opacity: .8; }

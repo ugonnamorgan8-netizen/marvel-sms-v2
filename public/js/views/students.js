@@ -1,5 +1,6 @@
 import { html, raw, icon, get, post, put, qs, naira, dateF, dateShort, timeF, ago, badge, flags, table, field, modal, acts, forms, toast, progressBar, empty, initials, cap, todayISO, askReason, showCredentials, confirmBox, openDoc, stars, avatar } from '../core.js';
 import { licenceSection, licenceView } from '../licence.js';
+import { planCard as planCardFn } from './sessions.js';
 import { S, can, go } from '../state.js';
 
 const STATUSES = [['', 'All'], ['enrolled', 'Enrolled'], ['in_training', 'In training'], ['completed', 'Completed'], ['certified', 'Certified'], ['withdrawn', 'Withdrawn']];
@@ -72,8 +73,9 @@ export async function newStudent(prefill = {}) {
 export async function detail(ctx) {
   const sid = ctx.params.id;
   const tab = ctx.query.tab || 'overview';
-  const d = await get(`/students/${sid}`);
+  const [d, pd] = await Promise.all([get(`/students/${sid}`), get('/lesson-plan').catch(() => null)]);
   if (!ctx.isCurrent()) return;
+  d.plan = pd?.plan || [];
   const s = d.student;
   ctx.setTitle(s.full_name);
   const manage = can('students.manage');
@@ -207,10 +209,10 @@ async function enrolOnDssp(s) {
 }
 
 function lessons(d) {
-  return html`<div class="card pad0">${table([
+  return html`${d.plan.length ? planCardFn(d.plan, d.sessions, { open: true }) : ''}<div class="card pad0">${table([
     { label: 'Date', primary: true, render: (t) => html`${dateShort(t.scheduled_at)} · ${timeF(t.scheduled_at)}` },
     { label: 'Instructor', render: (t) => t.instructor_name || '—' },
-    { label: 'Topic', render: (t) => t.topic || '—' },
+    { label: 'Lesson', render: (t) => (t.plan_no ? `${t.plan_no}. ${t.plan_title || ''}` : t.topic || '—') },
     { label: 'Skill', render: (t) => (t.skill_rating ? stars(t.skill_rating) : '—') },
     { label: 'Status', render: (t) => html`${badge(t.status)} ${t.status === 'completed' ? (t.disputed ? html`<span class="badge bad">Disputed</span>` : t.student_confirmed_at ? html`<span class="badge ok">Verified</span>` : html`<span class="badge warn">Unconfirmed</span>`) : ''}` },
     { label: '', render: (t) => (t.status === 'scheduled' && (S.me.role === 'instructor' || ['ceo', 'admin'].includes(S.me.role)) ? html`<button class="btn xs" data-act="complete" data-id="${t.id}">Complete</button>` : '') },

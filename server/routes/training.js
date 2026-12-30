@@ -2,7 +2,7 @@ const router = require('express').Router();
 const db = require('../db');
 const audit = require('../audit');
 const { requirePerm, can } = require('../auth');
-const { notify } = require('../services');
+const { notify, getSettings, setSetting } = require('../services');
 const { h, str, num, money, oneOf, date, id, bad, forbidden, notFound } = require('../util');
 
 // ───────────────────────── Courses (price list is CEO-only) ─────────────────────────
@@ -97,6 +97,40 @@ router.get('/sessions', h(async (req, res) => {
   res.json(await db.many(`${SESSION_SELECT} ${w.length ? 'WHERE ' + w.join(' AND ') : ''} ORDER BY t.scheduled_at ${order} LIMIT 500`, p));
 }));
 
+// ───── Lesson plan (Settings → Lesson plan) ─────
+const lessonplan = require('../lessonplan');
+const planOf = async () => (await getSettings()).lesson_plan || lessonplan.DEFAULT_PLAN;
+
+/** The student's next lessons in the plan that aren't scheduled or done yet. */
+async function nextPlanNos(c, student_id, count, planLen, excludeId = 0) {
+  const used = new Set((await c.many(
+    `SELECT plan_no FROM training_sessions WHERE student_id=$1 AND plan_no IS NOT NULL AND status IN ('scheduled','completed') AND id <> $2`,
+    [student_id, excludeId])).map((r) => r.plan_no));
+  const out = [];
+  for (let n = 1; n <= planLen && out.length < count; n++) if (!used.has(n)) out.push(n);
+  return out;
+}
+/** Reads a plan_no choice: undefined = leave as is, 'auto' = next in plan, '' = none, or a lesson number. */
+function planChoice(v, planLen) {
+  if (v === undefined) return undefined;
+  if (v === 'auto') return 'auto';
+  if (v === '' || v === null || v === 'none') return null;
+  return num(v, 'Lesson in the plan', { int: true, min: 1, max: planLen });
+}
+
+router.get('/lesson-plan', h(async (_req, res) => {
+  res.json({ plan: await planOf(), modules: lessonplan.MODULES, default_plan: lessonplan.DEFAULT_PLAN });
+}));
+
+router.put('/lesson-plan', h(async (req, res) => {
+  if (req.user.role !== 'ceo') throw forbidden('Only the CEO can change the lesson plan');
+  let plan;
+  try { plan = req.body.reset === true ? lessonplan.DEFAULT_PLAN : lessonplan.clean(req.body.plan); } catch (e) { throw bad(e.message); }
+  await setSetting('lesson_plan', plan, req.user.id);
+  await audit.log(req, 'settings.lesson_plan', 'settings', 'lesson_plan', { lessons: plan.length, reset: req.body.reset === true });
+  res.json({ plan });
+}));
+
 async function conflicts(c, { instructor_id, vehicle_id, local, duration_min }, excludeId = 0) {
   const r = await c.one(
     `SELECT
@@ -125,20 +159,27 @@ router.post('/sessions', requirePerm('sessions.schedule'), h(async (req, res) =>
   const topic = str(req.body.topic, 'Topic', { max: 150 });
   const vehicle_id = num(req.body.vehicle_id, 'Vehicle', { int: true, min: 1 });
   const repeat = num(req.body.repeat_weeks || 1, 'Repeat', { int: true, min: 1, max: 12 });
+  const plan = await planOf();
+  const choice = planChoice(req.body.plan_no ?? 'auto', plan.length);
   const created = await db.tx(async (c) => {
     const st = await c.one(`SELECT u.full_name, sp.instructor_id, u.status FROM users u JOIN student_profiles sp ON sp.user_id=u.id WHERE u.id=$1`, [student_id]);
     if (!st) throw notFound('Student');
     if (st.status !== 'active') throw bad('Student account is suspended');
     const instructor_id = num(req.body.instructor_id, 'Instructor', { int: true, min: 1 }) || st.instructor_id;
     if (!instructor_id) throw bad('Assign an instructor first');
+    // Lesson numbers: the chosen one (or the next free one) first, then the next free ones for repeats.
+    let nos = [];
+    if (choice === 'auto') nos = await nextPlanNos(c, student_id, repeat, plan.length);
+    else if (typeof choice === 'number') nos = [choice, ...(await nextPlanNos(c, student_id, repeat, plan.length)).filter((n) => n !== choice)].slice(0, repeat);
     const out = [];
     for (let i = 0; i < repeat; i++) {
       const when = addWeeks(local, i);
       await conflicts(c, { instructor_id, vehicle_id, local: when, duration_min });
+      const no = nos[i] || null;
       out.push(await c.one(
-        `INSERT INTO training_sessions (student_id, instructor_id, vehicle_id, scheduled_at, duration_min, topic, created_by)
-         VALUES ($1,$2,$3,$4::timestamp AT TIME ZONE '${db.TZ}',$5,$6,$7) RETURNING id`,
-        [student_id, instructor_id, vehicle_id, when, duration_min, topic, req.user.id]));
+        `INSERT INTO training_sessions (student_id, instructor_id, vehicle_id, scheduled_at, duration_min, topic, created_by, plan_no, plan_title)
+         VALUES ($1,$2,$3,$4::timestamp AT TIME ZONE '${db.TZ}',$5,$6,$7,$8,$9) RETURNING id, plan_no`,
+        [student_id, instructor_id, vehicle_id, when, duration_min, topic, req.user.id, no, no ? plan[no - 1].title : null]));
     }
     await audit.log(req, 'session.scheduled', 'session', out[0].id, { student_id, instructor_id, at: local, count: repeat }, c);
     const when = local.replace('T', ' at ');
@@ -146,16 +187,22 @@ router.post('/sessions', requirePerm('sessions.schedule'), h(async (req, res) =>
     await notify({ user: instructor_id }, { title: 'Lesson scheduled', body: `${st.full_name}: ${when}${repeat > 1 ? ` (+${repeat - 1} weekly)` : ''}.`, kind: 'session', link: '#/sessions' }, c);
     return out;
   });
-  res.status(201).json({ created: created.length });
+  res.status(201).json({ created: created.length, lessons: created.map((r) => r.plan_no).filter(Boolean) });
 }));
 
 router.put('/sessions/:id', requirePerm('sessions.schedule'), h(async (req, res) => {
   const sid = id(req.params.id);
   const local = str(req.body.scheduled_at, 'Date & time', { required: true, max: 16 });
   const duration_min = num(req.body.duration_min || 60, 'Duration', { int: true, min: 15, max: 480 });
+  const plan = await planOf();
+  const choice = planChoice(req.body.plan_no, plan.length);
   await db.tx(async (c) => {
     const t = await c.one(`SELECT * FROM training_sessions WHERE id=$1 FOR UPDATE`, [sid]);
     if (!t || t.status !== 'scheduled') throw bad('Only scheduled lessons can be changed');
+    if (choice !== undefined) {
+      const no = choice === 'auto' ? (await nextPlanNos(c, t.student_id, 1, plan.length, sid))[0] || null : choice;
+      await c.query(`UPDATE training_sessions SET plan_no=$2, plan_title=$3 WHERE id=$1`, [sid, no, no ? plan[no - 1].title : null]);
+    }
     const instructor_id = num(req.body.instructor_id, 'Instructor', { int: true, min: 1 }) || t.instructor_id;
     const vehicle_id = num(req.body.vehicle_id, 'Vehicle', { int: true, min: 1 });
     await conflicts(c, { instructor_id, vehicle_id, local, duration_min }, sid);
@@ -183,6 +230,8 @@ router.post('/sessions/:id/complete', h(async (req, res) => {
   const sid = id(req.params.id);
   const notes = str(req.body.notes, 'Lesson notes', { required: true, min: 5, max: 1000 });
   const skill_rating = num(req.body.skill_rating, 'Skill rating', { required: true, int: true, min: 1, max: 5 });
+  const plan = await planOf();
+  const choice = planChoice(req.body.plan_no, plan.length);
   await db.tx(async (c) => {
     const t = await c.one(`SELECT * FROM training_sessions WHERE id=$1 FOR UPDATE`, [sid]);
     if (!t) throw notFound('Lesson');
@@ -191,6 +240,8 @@ router.post('/sessions/:id/complete', h(async (req, res) => {
     if (!['scheduled', 'missed'].includes(t.status)) throw bad(`Lesson is already ${t.status}`);
     if (new Date(t.scheduled_at) > new Date(Date.now() + 15 * 60_000)) throw bad('You can only complete a lesson after it has started');
     await c.query(`UPDATE training_sessions SET status='completed', completed_at=now(), instructor_notes=$2, skill_rating=$3 WHERE id=$1`, [sid, notes, skill_rating]);
+    // The instructor says which lesson of the plan was actually taught.
+    if (typeof choice === 'number' || choice === null) await c.query(`UPDATE training_sessions SET plan_no=$2, plan_title=$3 WHERE id=$1`, [sid, choice, choice ? plan[choice - 1].title : null]);
     await audit.log(req, 'session.completed', 'session', sid, { student_id: t.student_id, skill_rating }, c);
     await notify({ user: t.student_id }, { title: 'Confirm your lesson', body: 'Your instructor marked today\'s lesson as complete. Please confirm it took place so it counts toward your progress.', kind: 'session', link: '#/sessions' }, c);
   });
