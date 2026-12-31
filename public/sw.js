@@ -1,20 +1,27 @@
 // Marvel SMS service worker — offline app shell + last-seen data for read-only offline use.
-const VERSION = 'v3.9.0';
+const VERSION = 'v3.10.0';
 const SHELL = `marvel-shell-${VERSION}`;
 const API = 'marvel-api';
+// Needed to open the app at all; everything else is fetched quietly afterwards, so one failed file on a bad network
+// never stops the app being saved on the phone.
+const CORE = ['/', '/css/app.css', '/js/app.js', '/js/core.js', '/js/icons.js', '/js/state.js', '/js/views/auth.js', '/js/views/home.js', '/icons/logo-128.jpg'];
 const ASSETS = [
   '/', '/css/app.css', '/js/app.js', '/js/core.js', '/js/icons.js', '/js/state.js', '/manifest.webmanifest',
   '/js/views/auth.js', '/js/views/home.js', '/js/views/students.js', '/js/views/staff.js', '/js/views/sessions.js',
   '/js/views/payments.js', '/js/views/cbt.js', '/js/views/certificates.js', '/js/views/mycert.js', '/js/views/inbox.js', '/js/views/reports.js',
   '/js/views/oversight.js', '/js/views/settings.js', '/js/views/system.js', '/js/views/profile.js',
-  '/js/views/designer.js', '/js/views/enquiries.js', '/js/tour.js', '/js/push.js', '/js/geo.js', '/js/views/extenrol.js', '/js/views/lessonplan.js', '/js/views/devtools.js', '/js/assistant.js',
+  '/js/views/designer.js', '/js/views/enquiries.js', '/js/tour.js', '/js/push.js', '/js/geo.js', '/js/licence.js', '/js/places.js', '/js/views/extenrol.js', '/js/views/lessonplan.js', '/js/views/devtools.js', '/js/assistant.js',
   '/icons/logo-128.jpg', '/icons/icon-192.png', '/icons/favicon.png',
   '/certificates/merit.jpg', '/certificates/sample-qr.png',
 ];
 
 self.addEventListener('install', (e) => {
   // cache: 'reload' skips the browser's HTTP cache, so a new version never re-caches the previous version's files.
-  e.waitUntil(caches.open(SHELL).then((c) => c.addAll(ASSETS.map((u) => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
+  const fresh = (u) => new Request(u, { cache: 'reload' });
+  e.waitUntil(caches.open(SHELL).then(async (c) => {
+    await c.addAll(CORE.map(fresh));
+    await Promise.all(ASSETS.filter((u) => !CORE.includes(u)).map((u) => c.add(fresh(u)).catch(() => {})));
+  }).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (e) => {
@@ -50,20 +57,21 @@ self.addEventListener('fetch', (e) => {
     return;
   }
 
-  // Navigation → app shell
+  // Opening the app: straight from the phone, never waiting for the network. New versions arrive in the background
+  // (the browser checks sw.js on every open), so VERSION above must change with every CSS or JS change.
   if (req.mode === 'navigate') {
-    e.respondWith(fetch(req).catch(() => caches.match('/')));
+    e.respondWith(caches.open(SHELL).then((c) => c.match('/')).then((hit) => hit || fetch(req)));
     return;
   }
 
-  // Static: stale-while-revalidate
+  // App files: from the phone when saved, otherwise from the network (and saved for next time).
   e.respondWith(
-    caches.match(req).then((hit) => {
-      const net = fetch(req).then((res) => {
-        if (res.ok) { const copy = res.clone(); caches.open(SHELL).then((c) => c.put(req, copy)); }
-        return res;
-      }).catch(() => hit);
-      return hit || net;
+    caches.open(SHELL).then(async (c) => {
+      const hit = await c.match(req);
+      if (hit) return hit;
+      const res = await fetch(req);
+      if (res.ok && res.type === 'basic') c.put(req, res.clone());
+      return res;
     })
   );
 });

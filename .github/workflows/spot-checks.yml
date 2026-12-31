@@ -23,7 +23,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 3
     env:
-      SITE_URL: ${{ vars.SITE_URL || 'https://marvel-sms-pwa.vercel.app' }}
+      SITE_URL: ${{ vars.SITE_URL || 'https://marvel-sms.pages.dev' }}
     steps:
       - name: Send due spot checks
         run: |

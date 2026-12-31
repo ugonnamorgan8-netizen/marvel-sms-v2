@@ -232,3 +232,14 @@ _legacy/            the previous Supabase version (git-ignored; delete when you'
 ```
 
 When you ship front-end changes, bump `VERSION` in `public/sw.js` so installed apps pick them up.
+
+## The public address (Cloudflare)
+
+People use **https://marvel-sms.pages.dev**. Some Nigerian networks cannot connect to `*.vercel.app` at all, so Cloudflare Pages serves the app's files and passes `/api/*` to the Vercel server (`edge/_worker.js`). Pushing to GitHub updates Vercel only. After any change in `public/`, bump `VERSION` in `public/sw.js` and also run:
+
+```
+sh edge/build.sh
+npx wrangler pages deploy edge/dist --project-name marvel-sms --branch main
+```
+
+`EDGE_KEY` must be the same secret on Vercel and Cloudflare Pages: it lets the server trust the visitor address Cloudflare passes on. `SESSION_IDLE_MIN` (default 20) is the server's limit for unused sessions.

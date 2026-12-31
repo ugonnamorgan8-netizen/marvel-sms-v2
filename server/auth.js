@@ -12,7 +12,10 @@ const PROD = process.env.NODE_ENV === 'production';
 // so a sibling subdomain can never plant or overwrite the session.
 const COOKIE = PROD ? '__Host-msid' : 'msid';
 const JWT_OPTS = { algorithms: ['HS256'], issuer: 'marvel-sms', audience: 'marvel-sms' };
-const MAX_AGE_MS = 7 * 24 * 3600 * 1000;
+// Sessions end by themselves after this many minutes without anyone using the app (each real use renews them).
+const SESSION_IDLE_MIN = Math.max(5, Number(process.env.SESSION_IDLE_MIN) || 20);
+const MAX_AGE_MS = SESSION_IDLE_MIN * 60_000;
+const RENEW_AFTER_S = 120;
 
 const ROLES = ['developer', 'ceo', 'admin', 'receptionist', 'instructor', 'student'];
 const STAFF = ['ceo', 'admin', 'receptionist', 'instructor'];
@@ -80,7 +83,7 @@ const MANAGEABLE = {
 
 function issue(res, user) {
   const token = jwt.sign({ uid: user.id, tv: user.token_version }, SECRET,
-    { expiresIn: '7d', algorithm: 'HS256', issuer: JWT_OPTS.issuer, audience: JWT_OPTS.audience });
+    { expiresIn: SESSION_IDLE_MIN * 60, algorithm: 'HS256', issuer: JWT_OPTS.issuer, audience: JWT_OPTS.audience });
   res.cookie(COOKIE, token, {
     httpOnly: true,
     sameSite: 'lax',
@@ -100,11 +103,12 @@ const AVATAR_SQL = (t = 'u', as = 'avatar') =>
 const seenCache = new Map(); // uid -> last time we wrote last_seen (throttle DB writes)
 
 /** Loads req.user if a valid session cookie is present. Never throws. */
-async function loadUser(req, _res, next) {
+async function loadUser(req, res, next) {
   const token = req.cookies?.[COOKIE];
   if (!token) return next();
   try {
-    const p = jwt.verify(token, SECRET, JWT_OPTS);
+    // maxAge also ends the week-long sessions issued before automatic sign-out existed.
+    const p = jwt.verify(token, SECRET, { ...JWT_OPTS, maxAge: SESSION_IDLE_MIN * 60 });
     const u = await db.one(
       `SELECT id, username, role, full_name, phone, email, status, must_change_password, token_version, created_at, can_share_enrol, can_give_discount, can_edit_plan, is_test,
               ${AVATAR_SQL('users')}
@@ -113,6 +117,8 @@ async function loadUser(req, _res, next) {
     );
     if (u && u.status === 'active' && u.token_version === p.tv) {
       req.user = u;
+      // Renew while a person is using the app (the app sends X-Active: 0 for its own background checks).
+      if (Date.now() / 1000 - p.iat > RENEW_AFTER_S && req.get('X-Active') !== '0' && !req.path.startsWith('/auth/log')) issue(res, u);
       const now = Date.now();
       if ((seenCache.get(u.id) || 0) < now - 5 * 60_000) {
         seenCache.set(u.id, now);

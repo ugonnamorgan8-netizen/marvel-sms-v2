@@ -13,3 +13,6 @@ _legacy/
 .vercel
 .env*
 !.env.example
+
+# Cloudflare tool scratch files
+.wrangler/

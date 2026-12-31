@@ -1,5 +1,6 @@
 // Core UI toolkit: safe templating, API client, modals, toasts, formatting, icons.
 import { ICONS } from './icons.js';
+import { S } from './state.js';
 
 // ───── Safe HTML templating (everything interpolated is escaped unless wrapped in raw()) ─────
 class Raw { constructor(s) { this.s = s; } toString() { return this.s; } }
@@ -81,7 +82,9 @@ async function send(path, { method, body, headers = {}, timeout }) {
   try {
     return await fetch('/api' + path, {
       method, credentials: 'same-origin', signal: ctl.signal,
-      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'marvel', ...headers },
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'marvel',
+        // Tells the server whether a person is really using the app, so background checks don't keep an idle session alive.
+        'X-Active': Date.now() - S.lastActive < 120_000 ? '1' : '0', ...headers },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   } finally { clearTimeout(timer); }
@@ -138,7 +141,7 @@ export const put = (p, body = {}, o = {}) => api(p, { method: 'PUT', body, ...o 
 export const outbox = {
   syncing: false,
   async add(entry) {
-    await idb.put('outbox', { id: uid(), at: new Date().toISOString(), ...entry });
+    await idb.put('outbox', { id: uid(), at: new Date().toISOString(), user: S.me?.id, ...entry });
     toast('Saved on this device — it will sync automatically when you are back online', 'ok');
     this.changed();
   },
@@ -147,11 +150,12 @@ export const outbox = {
   changed() { window.dispatchEvent(new CustomEvent('outbox:change')); },
   /** Replay queued writes in order. Files saved offline ("local:<key>") are uploaded first. */
   async flush() {
-    if (this.syncing || !navigator.onLine) return;
+    if (this.syncing || !navigator.onLine || !S.me) return;
     this.syncing = true;
     let done = 0, failed = 0;
     try {
       for (const e of await this.list()) {
+        if (e.user && e.user !== S.me?.id) continue; // saved by someone else on this phone: wait for them
         try {
           const body = e.body ? { ...e.body } : e.body;
           for (const [k, v] of Object.entries(body || {})) {
@@ -167,7 +171,7 @@ export const outbox = {
           done++;
           window.dispatchEvent(new CustomEvent('outbox:synced', { detail: { entry: e, result: r } }));
         } catch (err) {
-          if (err.status === 0) break; // still offline — try later
+          if (err.status === 0 || err.status === 401) break; // still offline or signed out: keep it and try later
           // Rejected by the server (validation, permissions, deadline): drop it but tell the user.
           await idb.del('outbox', e.id);
           failed++;

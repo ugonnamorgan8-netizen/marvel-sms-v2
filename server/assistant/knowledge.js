@@ -227,11 +227,13 @@ module.exports = [
 
   // ───────── Accounts, sign-in, phone ─────────
   { id: 'k_signin', label: 'How do I sign in?', q: ['how do i sign in', 'how to login', 'i cant login', 'login problem', 'what is my username', 'sign in with student id'],
-    a: 'Open marvel-sms-pwa.vercel.app, enter your username (students can use their Student ID, like MDS26-0004) and password, then **Sign in**. After 5 wrong passwords the account locks for a short time.' },
+    a: 'Open marvel-sms.pages.dev, enter your username (students can use their Student ID, like MDS26-0004) and password, then **Sign in**. After 5 wrong passwords the account locks for a short time.' },
   { id: 'k_locked', label: 'My account is locked', q: ['my account is locked', 'too many wrong passwords', 'account locked', 'locked out'],
     a: 'Too many wrong passwords. Wait a few minutes, then try again carefully, or ask the office to reset your password.' },
   { id: 'k_forgot', label: 'I forgot my password', q: ['i forgot my password', 'forgot password', 'cant remember my password', 'reset my password', 'lost password'],
     a: 'On the sign-in page tap **Forgot your password?** and enter your username or Student ID. If your account has an email, a reset link is sent; otherwise the office is told and resets it for you.' },
+  { id: 'k_auto_signout', label: 'Why was I signed out?', q: ['why was i signed out', 'it signed me out by itself', 'app keeps logging me out', 'automatic sign out', 'session timeout', 'my session ended'],
+    a: 'To keep your account safe, the app signs you out after **5 minutes away** from it, or after **15 minutes** open without being touched. Just sign in again. Your phone notifications keep coming.' },
   { id: 'k_lost_phone', label: 'I lost my phone', q: ['lost my phone', 'sign out everywhere', 'someone used my account', 'phone stolen', 'log out other devices', 'someone is using my account', 'my account was hacked'],
     a: { text: 'Open **My profile → Sign out everywhere**, then change your password. Staff can also sign you out everywhere from your account page.', open: '/profile' } },
   { id: 'k_passport', label: 'Upload my passport photo', who: role('student'), q: ['upload passport photo', 'passport photograph', 'where do i upload my passport', 'add my photo for licence'],

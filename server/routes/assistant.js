@@ -138,7 +138,7 @@ const contextPrompt = (user) => `Signed in: ${user.full_name} (@${user.username}
 function selfBase() {
   if (process.env.ASSISTANT_SELF_URL) return process.env.ASSISTANT_SELF_URL.replace(/\/$/, '');
   if (!process.env.VERCEL) return `http://127.0.0.1:${process.env.PORT || 3000}`;
-  return (process.env.PUBLIC_URL || `https://${process.env.VERCEL_URL}`).replace(/\/$/, '');
+  return (process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : process.env.PUBLIC_URL || `https://${process.env.VERCEL_URL}`).replace(/\/$/, '');
 }
 function cleanPath(p) {
   if (typeof p !== 'string' || !p.startsWith('/') || p.startsWith('//') || p.length > 400 || /[\\\s]|\.\./.test(decodeURIComponentSafe(p.split('?')[0]))) return null;

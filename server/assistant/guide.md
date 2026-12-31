@@ -8,7 +8,7 @@ User Guide
 How the app works for every account and dashboard: what each screen is for, who can use it, and step-by-step instructions for every action. Keep it nearby and look things up whenever something is unclear.
   
 App version 3.14 · December 2026
-Web address: marvel-sms-pwa.vercel.app
+Web address: marvel-sms.pages.dev
 
 ## Contents
 
@@ -116,11 +116,13 @@ Who can create which accounts: the developer can create any staff account, inclu
 
 ## 3.1 Signing in
 
-- Open marvel-sms-pwa.vercel.app in your phone or computer browser.
+- Open marvel-sms.pages.dev in your phone or computer browser.
 
 - Enter your username (students can also use their Student ID, such as MDS26-0004) and your password, then tap Sign in.
 
 - If the office gave you a temporary password, the app asks you to choose your own before you continue. It must be at least 8 characters, with letters and numbers.
+
+Automatic sign-out: to keep your account safe, the app signs you out after 5 minutes away from it (closed, or in another app) or after 15 minutes open without being touched. Just sign in again. Phone notifications keep coming.
 
 Never share your passwordEvery action in the app is recorded under the name of the person signed in. After 5 wrong passwords in a row, the account locks for a short time to stop guessing.
 

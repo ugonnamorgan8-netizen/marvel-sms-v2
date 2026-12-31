@@ -1,5 +1,4 @@
 import { html, raw, icon, get, post, field, forms, toast, modal, naira } from '../core.js';
-import { licenceSection } from '../licence.js';
 
 const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -24,6 +23,10 @@ const roadScene = () => raw(`<svg class="road" viewBox="0 0 600 360" preserveAsp
   </g></g>
 </svg>`);
 
+// The same logo, name and little car as the opening screen, so the app flows straight into sign-in.
+const heroBrand = (name) => html`<div class="hero-in"><div class="hero-logo"><img src="/icons/logo-128.jpg" alt="" width="84" height="84"></div>
+  <div class="hero-name">${name}</div>${raw(`<div class="ride" aria-hidden="true"><div class="ride-lane"></div><div class="ride-car"><svg viewBox="0 0 64 28" aria-hidden="true"><path d="M3 21v-6c0-2 1.300-3.400 3.200-3.800L17 9l7-6c1-.8 2-1 3.200-1H39c1.500 0 2.700.5 3.700 1.500L49 10l8.500 1.700c2 .4 3.500 2 3.500 4V21c0 1-.8 2-2 2H5c-1.200 0-2-1-2-2z" fill="#e0157a"/><path d="M21 9.500l5.500-4.700c.5-.4 1-.6 1.700-.6H31v5.300zM33.500 4.200H39c.8 0 1.400.3 2 .8l4.500 4.500h-12z" fill="#fff" opacity=".9"/><circle cx="16" cy="22" r="5.500" fill="#1c1c22"/><circle cx="48" cy="22" r="5.500" fill="#1c1c22"/><circle cx="16" cy="22" r="2.200" fill="#d6d6de"/><circle cx="48" cy="22" r="2.200" fill="#d6d6de"/></svg></div></div>`)}</div>`;
+
 const FEATURES = [
   ['calendar', 'Lessons, tracked', 'Every lesson is confirmed by both instructor and student, with a live countdown to completion.'],
   ['shield', 'Payments you can trust', 'Pay straight into the school account. Every naira is verified, receipted and audited.'],
@@ -47,8 +50,7 @@ export function loginView(app, { school, maintenance, onDone }) {
     </section>
     <section class="login-hero" aria-hidden="true">
       <div class="aurora"><i></i><i></i><i></i></div>
-      <div class="hero-logo"><img src="/icons/logo-128.jpg" alt="" width="84" height="84"></div>
-      <div class="hero-lane"><i></i></div>
+      ${heroBrand(school.name)}
     </section>
     <main class="login-panel">
       <div class="login-box">
@@ -190,6 +192,9 @@ export function resetView(app, token) {
  * The office then only assigns an instructor and approves; nothing is typed in twice.
  */
 export async function applyForm(school) {
+  // Loaded only when someone registers, so the sign-in page stays small on slow networks.
+  let licenceSection;
+  try { ({ licenceSection } = await import('../licence.js')); } catch { return toast('The form could not load. Check your connection and try again.', 'bad'); }
   let info = { courses: [] };
   try { info = await get('/public/info'); } catch { /* offline: the form explains it needs a connection */ }
   const opened = Date.now();

@@ -273,7 +273,8 @@ function saveMe() {
   if (!S.me) return localStorage.removeItem('msme');
   localStorage.setItem('msme', JSON.stringify({ user: S.me, perms: S.perms, bank: S.bank, autoConfirm: S.autoConfirm, school: S.school }));
 }
-export async function boot() {
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+export async function boot({ signedIn = false } = {}) {
   tourChecked = false;
   lastPulse = null;
   // Public pages (no sign-in): certificate verification from the QR code.
@@ -285,7 +286,13 @@ export async function boot() {
   if (em) return import('./views/extenrol.js').then((m) => m.enrolForm(app, em[1]));
   if (/^\/reset\/?$/.test(location.pathname)) return resetView(app, new URLSearchParams(location.search).get('t') || '');
   // Instant start: draw the app from the last known session while we check it with the server.
-  const cached = !S.me && JSON.parse(localStorage.getItem('msme') || 'null');
+  if (performance.now() < 900) await sleep(900 - performance.now()); // let the name show; adds nothing on slow networks
+  let cached = !S.me && JSON.parse(localStorage.getItem('msme') || 'null');
+  if (cached?.user && awayTooLong()) { const school = cached.school; forgetSession(); if (school) S.school = school; return showLogin(TIMEOUT_MSG); }
+  // Nobody signed in on this device: show the sign-in page at once instead of waiting for the network.
+  if (!cached?.user && !S.me && !signedIn) return showLogin();
+  localStorage.removeItem('msout');
+  markSeen();
   if (cached?.user && !cached.user.must_change_password) {
     Object.assign(S, { me: cached.user, perms: cached.perms || [], bank: cached.bank, autoConfirm: !!cached.autoConfirm, school: cached.school || S.school });
     renderShell(); route();
@@ -300,8 +307,8 @@ export async function boot() {
     document.getElementById('reload').onclick = () => location.reload();
     return;
   }
-  if (!S.me) { saveMe(); invalidate(); return loginView(app, { school: S.school, maintenance: r.maintenance, onDone: boot }); }
-  if (S.me.must_change_password) { saveMe(); return changePasswordView(app, { forced: true, onDone: boot }); }
+  if (!S.me) { forgetSession(); return showLogin(cached?.user ? TIMEOUT_MSG : '', r); }
+  if (S.me.must_change_password) { saveMe(); return changePasswordView(app, { forced: true, onDone: () => boot({ signedIn: true }) }); }
   const sameUser = cached?.user?.id === S.me.id && cached?.user?.role === S.me.role && JSON.stringify(cached.perms) === JSON.stringify(S.perms);
   saveMe();
   if (!sameUser || !document.getElementById('view')) { renderShell(); route(); }
@@ -309,24 +316,80 @@ export async function boot() {
   poll();
   outbox.flush();
 }
+// ───── Automatic sign-out ─────
+// Leaving the app (closing it or switching away) for AWAY_MS, or leaving it open untouched for IDLE_OUT_MS, signs the
+// person out. The short allowance lets someone switch to their bank app or camera and come back. The server enforces
+// its own limit too (SESSION_IDLE_MIN in server/auth.js), so a copied or forgotten session dies by itself.
+const AWAY_MS = 5 * 60_000, IDLE_OUT_MS = 15 * 60_000;
+const TIMEOUT_MSG = 'You were signed out to keep your account safe. Please sign in again.';
+const stamp = (k) => Number(localStorage.getItem(k)) || 0;
+const awayTooLong = () => Date.now() - stamp('msseen') > AWAY_MS;
+const idleFor = () => Date.now() - Math.max(S.lastActive, stamp('msact')); // shared by all open tabs
+function markSeen() { localStorage.setItem('msseen', Date.now()); }
+/** Remove everything about the signed-in person from this device. */
+function forgetSession() {
+  clearTimeout(pollTimer);
+  S.me = null; S.perms = []; S.bank = null; S.unread = 0; S.approvals = 0;
+  localStorage.removeItem('msme');
+  localStorage.setItem('msout', '1'); // a leftover cookie must not sign them back in
+  invalidate();
+  if (window.caches) caches.delete('marvel-api').catch(() => {});
+  document.querySelectorAll('.overlay, .tour').forEach((e) => e.remove());
+  document.body.style.overflow = '';
+  import('./assistant.js').then((m) => m.unmountAssistant()).catch(() => {});
+}
+function showLogin(msg = '', info = null) {
+  const draw = (maintenance) => loginView(app, { school: S.school, maintenance, onDone: () => boot({ signedIn: true }) });
+  draw(info?.maintenance);
+  if (msg) toast(msg);
+  if (info) return;
+  // Check in the background: maintenance notice, or a session that is still good.
+  api('/auth/me', { quiet: true, fresh: true }).then((r) => {
+    const untouched = !S.me && app.querySelector('#lg-user') && !app.querySelector('#lg-user').value && !app.querySelector('#lg-pass').value && !document.querySelector('.overlay');
+    if (r.school) S.school = r.school;
+    if (!untouched) return;
+    if (r.user && !localStorage.getItem('msout')) return boot({ signedIn: true });
+    if (r.maintenance?.on) draw(r.maintenance);
+  }).catch(() => {});
+}
+function autoSignOut() {
+  if (!S.me) return;
+  location.hash = '/';
+  forgetSession(); // phone alerts stay on: staff still need spot checks and approvals
+  post('/auth/logout', {}, { quiet: true, noQueue: true }).catch(() => {});
+  showLogin(TIMEOUT_MSG, {});
+}
+let warned = false;
+function sessionTick() {
+  if (!S.me || document.visibilityState !== 'visible') return;
+  if (awayTooLong() || idleFor() > IDLE_OUT_MS) return autoSignOut();
+  markSeen();
+  if (idleFor() > IDLE_OUT_MS - 60_000) { if (!warned) toast('Still there? You will be signed out in 1 minute. Tap anywhere to stay.'); warned = true; } else warned = false;
+}
+setInterval(sessionTick, 10_000);
+addEventListener('pagehide', () => { if (S.me && !awayTooLong()) markSeen(); });
+
 export async function logout() {
   await import('./push.js').then((m) => m.dropPushOnSignOut()).catch(() => {}); // a shared phone stops getting this person's alerts
   await post('/auth/logout').catch(() => {});
   await import('./assistant.js').then((m) => m.unmountAssistant()).catch(() => {});
-  await caches?.delete('marvel-api').catch(() => {});
-  invalidate();
-  S.me = null;
-  localStorage.removeItem('msme');
   location.hash = '/';
-  boot();
+  forgetSession();
+  showLogin('', {});
 }
 
 // Live updates. Staff screens ask "anything new?" every few seconds while the app is open and in use, so new
 // applications, approvals and alerts show within seconds; students check every minute. Idle or hidden tabs back off
 // (saves data on 2G and lets the database sleep), and a phone push makes any open screen check at once.
-const FAST_MS = 3000, SLOW_MS = 60_000, IDLE_MS = 10 * 60_000;
-let pollTimer, lastPulse = null, lastActive = Date.now(), polling = false;
-const markActive = () => { const wasIdle = Date.now() - lastActive > IDLE_MS; lastActive = Date.now(); if (wasIdle) poll(); };
+const FAST_MS = 10_000, SLOW_MS = 60_000, IDLE_MS = 10 * 60_000;
+let pollTimer, lastPulse = null, polling = false;
+const markActive = () => {
+  const now = Date.now(), wasIdle = now - S.lastActive > IDLE_MS;
+  if (S.me && idleFor() > IDLE_OUT_MS) return autoSignOut(); // the phone slept: the tap that wakes it doesn't count
+  S.lastActive = now;
+  if (now - stamp('msact') > 5000) localStorage.setItem('msact', now);
+  if (wasIdle) poll();
+};
 ['pointerdown', 'keydown', 'touchstart', 'wheel'].forEach((ev) => addEventListener(ev, markActive, { passive: true, capture: true }));
 const LIVE_PAGES = /^\/(|enquiries|approvals|inbox|oversight|payments|students)$/;
 /** Redraw the current page with fresh data, unless that would disturb someone mid-task. */
@@ -357,17 +420,17 @@ async function poll() {
     } catch { /* offline or signed out: try again later */ }
     polling = false;
   }
-  const fast = S.me && S.me.role !== 'student' && Date.now() - lastActive < IDLE_MS;
+  const fast = S.me && S.me.role !== 'student' && Date.now() - S.lastActive < IDLE_MS;
   pollTimer = setTimeout(poll, fast ? FAST_MS : SLOW_MS);
 }
 export const refreshBadges = poll;
 
 window.addEventListener('hashchange', route);
 window.addEventListener('popstate', () => { if (location.pathname.startsWith('/verify')) boot(); });
-window.addEventListener('auth:lost', () => { if (S.me) { S.me = null; localStorage.removeItem('msme'); invalidate(); toast('Your session ended. Please sign in again.'); boot(); } });
-window.addEventListener('auth:must-change', () => { if (S.me) boot(); });
+window.addEventListener('auth:lost', () => { if (S.me) { forgetSession(); showLogin('Your session ended. Please sign in again.', {}); } });
+window.addEventListener('auth:must-change', () => { if (S.me) boot({ signedIn: true }); });
 window.addEventListener('app:maintenance', (e) => { if (S.me && S.me.role !== 'developer') { S.me = null; app.innerHTML = String(html`<div class="empty" style="padding-top:120px">${icon('tool')}<b>Under maintenance</b><span class="small">${e.detail}</span></div>`); } });
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') poll(); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState !== 'visible') { if (S.me && !awayTooLong()) markSeen(); return; } sessionTick(); poll(); });
 
 // ───── Offline indicator ─────
 function netStatus() {

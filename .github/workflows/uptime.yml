@@ -22,7 +22,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
-      SITE_URL: ${{ vars.SITE_URL || 'https://marvel-sms-pwa.vercel.app' }}
+      SITE_URL: ${{ vars.SITE_URL || 'https://marvel-sms.pages.dev' }}
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
       TITLE: Marvel SMS is down

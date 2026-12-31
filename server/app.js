@@ -23,6 +23,15 @@ const PROD = process.env.NODE_ENV === 'production';
 app.set('trust proxy', process.env.TRUST_PROXY !== undefined ? Number(process.env.TRUST_PROXY) : PROD ? 1 : false);
 app.disable('x-powered-by');
 
+// Phones reach the app through our Cloudflare address (edge/_worker.js). It passes on each visitor's real internet address,
+// trusted only with the shared EDGE_KEY; without this every visitor would look like the same Cloudflare server.
+const EDGE_KEY = process.env.EDGE_KEY || '';
+app.use((req, _res, next) => {
+  const given = Buffer.from(req.get('X-Edge-Key') || ''), want = Buffer.from(EDGE_KEY), ip = req.get('X-Edge-Ip') || '';
+  if (EDGE_KEY && given.length === want.length && require('crypto').timingSafeEqual(given, want) && require('net').isIP(ip)) Object.defineProperty(req, 'ip', { value: ip });
+  next();
+});
+
 app.use(helmet({
   contentSecurityPolicy: {
     directives: {
