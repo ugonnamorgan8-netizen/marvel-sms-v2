@@ -6,3 +6,5 @@ _legacy
 .continue
 *.log
 render.yaml
+edge/dist
+.wrangler

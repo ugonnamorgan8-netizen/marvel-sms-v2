@@ -235,9 +235,10 @@ When you ship front-end changes, bump `VERSION` in `public/sw.js` so installed a
 
 ## The public address (Cloudflare)
 
-People use **https://marvel-sms.pages.dev**. Some Nigerian networks cannot connect to `*.vercel.app` at all, so Cloudflare Pages serves the app's files and passes `/api/*` to the Vercel server (`edge/_worker.js`). Pushing to GitHub updates Vercel only. After any change in `public/`, bump `VERSION` in `public/sw.js` and also run:
+People use **https://marvel-sms.pages.dev**. Some Nigerian networks cannot connect to `*.vercel.app` at all, so Cloudflare Pages serves the app's files and passes `/api/*` to the Vercel server (`edge/_worker.js`). Pushing to GitHub does not deploy anything. After any change in `public/`, bump `VERSION` in `public/sw.js`, then publish to both places:
 
 ```
+npx vercel deploy --prod
 sh edge/build.sh
 npx wrangler pages deploy edge/dist --project-name marvel-sms --branch main
 ```
