@@ -382,7 +382,7 @@ Tab bar: Home · Oversight · Payments · Students · More (Approvals, Registrat
 
 ## 9.1 Home
 
-Shows Income vs expenses, Staff today (attendance), pending approvals, the Share enrolment link card and the Delete accounts button.
+Shows Income vs expenses, Staff today (attendance), pending approvals and the Delete accounts button.
 
 ## 9.2 What only the CEO does
 
@@ -606,7 +606,7 @@ CEO · plus staff the CEO allows
 
 An enrolment link lets someone who isn't a Marvel student fill in the DSSP form on their own phone and be enrolled on DSSP automatically.
 
-- Open Enrolment links (or the card on the CEO home page) → New enrolment link.
+- Open Enrolment links (in the More menu) → New enrolment link.
 
 - Choose the DSSP course, licence class, max people and expires after (days), and add an optional label.
 

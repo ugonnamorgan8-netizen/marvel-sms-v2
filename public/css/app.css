@@ -774,7 +774,7 @@ select.input { text-overflow: ellipsis; }
   .tabs, .seg { max-width: 100%; }
 }
 /* Short buttons (icon + one word) never squeeze below their label. */
-.card-head > .btn, .page-head > .btn, .row > .btn.sm, .row > .btn.xs, .row > .iconbtn, .row > .badge, .row > .avatar { flex-shrink: 0; min-width: max-content; }
+.card-head > .btn, .page-head > .btn, .row > .btn.sm, .row > .btn.xs, .row > .iconbtn, .row > .badge { flex-shrink: 0; min-width: max-content; }
 .row > .badge { max-width: 100%; }
 @media (max-width: 719px) { .row.between { flex-wrap: wrap; row-gap: 8px; } }
 .page-head > .row, .page-head .row { flex-wrap: wrap; row-gap: 8px; }
@@ -786,3 +786,16 @@ select.input { text-overflow: ellipsis; }
   .topbar { background: var(--bg); backdrop-filter: none; -webkit-backdrop-filter: none; }
   .tabbar { background: var(--surface); backdrop-filter: none; -webkit-backdrop-filter: none; }
 }
+
+/* ═════════ v3.21: photos and list rows ═════════ */
+/* Never size a photo by its content: a large picture would stretch the circle and squash the name beside it. */
+.avatar img { position: absolute; top: 0; left: 0; max-width: none; }
+.row > .avatar { flex: none; }
+.row > .avatar + div { flex: 1 1 0; min-width: 0; }
+.tbl .row > .avatar + div { flex: 1 1 auto; }
+@media (max-width: 719px) {
+  .tbl.resp td::before { flex: none; white-space: nowrap; }
+  .tbl.resp td.primary > .row { width: 100%; }
+}
+.seg { scrollbar-width: none; }
+.seg::-webkit-scrollbar, .tabs::-webkit-scrollbar { display: none; }

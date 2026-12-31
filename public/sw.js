@@ -1,5 +1,5 @@
 // Marvel SMS service worker — offline app shell + last-seen data for read-only offline use.
-const VERSION = 'v3.10.0';
+const VERSION = 'v3.11.0';
 const SHELL = `marvel-shell-${VERSION}`;
 const API = 'marvel-api';
 // Needed to open the app at all; everything else is fetched quietly afterwards, so one failed file on a bad network

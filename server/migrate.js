@@ -63,7 +63,7 @@ async function migrate({ quiet = false } = {}) {
 
   const boot = [
     ['developer', process.env.BOOTSTRAP_DEV_USERNAME, process.env.BOOTSTRAP_DEV_PASSWORD, 'System Developer'],
-    ['ceo', process.env.BOOTSTRAP_CEO_USERNAME, process.env.BOOTSTRAP_CEO_PASSWORD, 'Chief Executive'],
+    ['ceo', process.env.BOOTSTRAP_CEO_USERNAME, process.env.BOOTSTRAP_CEO_PASSWORD, 'CEO Marvel'],
   ];
   for (const [role, username, password, name] of boot) {
     if (!username || !password) continue;
