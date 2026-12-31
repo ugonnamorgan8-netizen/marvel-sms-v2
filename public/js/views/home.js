@@ -86,7 +86,7 @@ function enrolCard() {
   if (!can('enrol.share')) return '';
   return html`<div class="card stack tight"><div class="row between wrap" style="gap:8px"><div class="row" style="gap:10px">${icon('share')}<div><b>Share enrolment link</b>
     <div class="small muted">Send a link: the person fills in the DSSP form and is enrolled on DSSP automatically.</div></div></div>
-    <div class="row" style="gap:6px"><button class="btn sm primary" data-act="newlink">${icon('plus', 'sm')} New link</button><a class="btn sm" href="#/enrol-links">Links &amp; enrolments</a></div></div></div>`;
+    <div class="row wrap" style="gap:6px"><button class="btn sm primary" data-act="newlink">${icon('plus', 'sm')} New link</button><a class="btn sm" href="#/enrol-links">Links &amp; enrolments</a></div></div></div>`;
 }
 function clockCard(att) {
   if (!can('attendance.clock')) return '';
@@ -98,7 +98,7 @@ function clockCard(att) {
 const stat = (label, value, { sub, ic, href, tone = '' } = {}) => html`<${raw(href ? 'a' : 'div')} class="stat ${tone}" ${href ? raw(`href="#${href}"`) : ''}>
   ${ic ? html`<span class="ico">${icon(ic, 'sm')}</span>` : ''}<div class="lbl">${label}</div><div class="val">${value}</div>${sub ? html`<div class="sub">${sub}</div>` : ''}</${raw(href ? 'a' : 'div')}>`;
 function lessonRow(t, { showStudent = true, showInstructor = false, action } = {}) {
-  return html`<div class="item"><div class="lead brand" style="flex-direction:column;line-height:1.1"><b style="font-size:13px">${t.time || timeF(t.scheduled_at)}</b></div>
+  return html`<div class="item"><div class="lead brand" style="display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.15;width:56px;height:auto;min-height:48px;padding:6px 0"><b style="font-size:13px">${t.time || timeF(t.scheduled_at)}</b></div>
     <div class="grow"><div class="t ellipsis">${showStudent ? t.student_name : t.topic || 'Driving lesson'}</div>
     <div class="s ellipsis">${[showInstructor && t.instructor_name, t.vehicle_name, t.duration_min && t.duration_min + ' min', showStudent && t.topic].filter(Boolean).join(' · ')}</div></div>
     ${action || badge(t.status)}</div>`;

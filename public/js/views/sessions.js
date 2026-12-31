@@ -57,7 +57,7 @@ function row(t, student) {
     ? t.disputed ? html`<span class="badge bad">Disputed</span>` : t.student_confirmed_at ? html`<span class="badge ok">Verified</span>` : html`<span class="badge warn">Awaiting student</span>`
     : badge(t.status);
   return html`<div class="item">
-    <div class="lead brand" style="flex-direction:column;line-height:1.1;width:52px"><b style="font-size:14px">${t.local_time.slice(11)}</b><span class="tiny">${t.duration_min}m</span></div>
+    <div class="lead brand" style="display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.15;width:56px;height:auto;min-height:48px;padding:6px 0"><b style="font-size:14px">${t.local_time.slice(11)}</b><span class="tiny">${t.duration_min}m</span></div>
     <div class="grow">
       <div class="t ellipsis">${student ? lessonName(t) : html`<a href="#/students/${t.student_id}" style="color:inherit">${t.student_name}</a>`}</div>
       ${!student && t.plan_no ? html`<div class="s ellipsis">${lessonName(t)}</div>` : ''}
