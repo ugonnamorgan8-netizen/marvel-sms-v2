@@ -819,6 +819,7 @@ This guide describes Marvel SMS version 3.14 (December 2026). Screens may change
 ### The assistant
 - The assistant (the chat button) can answer questions about the app, look things up and do things for the signed-in person, with exactly the same permissions they have. Anything that changes data is shown first and only happens when they tap "Do it".
 - Tap the sparkles button at the bottom right of any screen and type what you need in your own words, for example "turn on notifications", "I need an enrolment link for Church group, 14 days", "how much do I owe?" or "how do I confirm a payment?". Typos and Pidgin are fine.
+- If the button covers something, drag it out of the way. It slides to the nearest side and stays there on that phone or computer.
 - Phone features (notifications, clocking in or out with your location, installing the app, signing out) happen when you tap the button it shows you.
 - It never asks for or changes passwords or PINs, and it doesn't upload files. For those it opens the right page.
 - Learning: when it isn't sure what you mean, it shows a few options. Tap the right one and it remembers what your words meant, only for your account. Ask "what have you learned about me?" to see it, or "forget what you learned" to clear it. Nobody else, not even the CEO, can see what it learned from you.

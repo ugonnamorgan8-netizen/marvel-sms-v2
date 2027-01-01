@@ -67,11 +67,100 @@ function itemHtml(it) {
   </div>`;
 }
 
+// ───── Moving the button out of the way ─────
+// Drag it anywhere; on release it slides to the nearest side. The place is kept on this device as the side and how far
+// up the free space it sits (0 = bottom), so it stays sensible when the phone is turned or the window resized.
+const POS = 'asPos';
+const GAP = 12;
+let drag = null;
+let dragged = false; // the click that follows a drag must not open the chat
+function savedPos() {
+  try { const p = JSON.parse(localStorage.getItem(POS)); return p && ['left', 'right'].includes(p.side) && p.up >= 0 && p.up <= 1 ? p : null; } catch { return null; }
+}
+/** Where the button may go: between the top bar and the tab bar. */
+function bounds(fab) {
+  const top = (document.getElementById('topbar')?.getBoundingClientRect().height || 0) + GAP;
+  const bar = document.querySelector('.tabbar');
+  const floor = innerHeight - (bar?.getClientRects().length ? bar.getBoundingClientRect().height : 0) - GAP - fab.offsetHeight;
+  return { left: GAP, right: document.documentElement.clientWidth - GAP - fab.offsetWidth, top, bottom: Math.max(top, floor) };
+}
+const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+function placeAt(fab, x, y) { Object.assign(fab.style, { left: x + 'px', top: y + 'px', right: 'auto', bottom: 'auto' }); }
+function placeFab() {
+  const fab = document.querySelector('#as-root .as-fab');
+  const p = savedPos();
+  document.querySelector('#as-root .as-panel')?.classList.toggle('left', p?.side === 'left');
+  if (!fab || !p || !fab.offsetWidth || drag?.moving) return;
+  const b = bounds(fab);
+  placeAt(fab, b[p.side], b.bottom - p.up * (b.bottom - b.top));
+}
+function settle(fab) {
+  // Where it was put, not where it is drawn: it may still be sliding there.
+  const x = parseFloat(fab.style.left), b = bounds(fab);
+  const y = clamp(parseFloat(fab.style.top), b.top, b.bottom);
+  localStorage.setItem(POS, JSON.stringify({ side: x + fab.offsetWidth / 2 < innerWidth / 2 ? 'left' : 'right', up: b.bottom > b.top ? (b.bottom - y) / (b.bottom - b.top) : 0 }));
+  placeFab();
+}
+function enableDrag(root) {
+  root.addEventListener('pointerdown', (e) => {
+    dragged = false;
+    const fab = e.target.closest('.as-fab');
+    if (!fab || e.button !== 0 || !e.isPrimary) return;
+    const r = fab.getBoundingClientRect();
+    drag = { id: e.pointerId, x: e.clientX, y: e.clientY, dx: e.clientX - r.left, dy: e.clientY - r.top, moving: false };
+  });
+  root.addEventListener('click', (e) => { if (dragged) { dragged = false; e.stopImmediatePropagation(); e.preventDefault(); } }, true);
+  // Keyboard: arrow keys move it while it is focused.
+  root.addEventListener('keydown', (e) => {
+    const fab = e.target.closest('.as-fab');
+    const step = { ArrowUp: [0, -40], ArrowDown: [0, 40], ArrowLeft: [-innerWidth, 0], ArrowRight: [innerWidth, 0] }[e.key];
+    if (!fab || !step) return;
+    e.preventDefault();
+    const r = fab.getBoundingClientRect(), b = bounds(fab);
+    placeAt(fab, clamp(r.left + step[0], b.left, b.right), clamp(r.top + step[1], b.top, b.bottom));
+    settle(fab);
+  });
+}
+// Once for the whole visit: the button itself is made anew at every sign-in.
+function followPointer() {
+  const fabNow = () => document.querySelector('#as-root .as-fab');
+  window.addEventListener('pointermove', (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const fab = fabNow();
+    if (!fab) return;
+    if (!drag.moving) {
+      if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 8) return; // a tap with a slightly shaky finger
+      drag.moving = true;
+      try { document.getElementById('as-root').setPointerCapture(e.pointerId); } catch { /* the finger already left */ }
+    }
+    fab.classList.add('dragging');
+    const b = bounds(fab);
+    placeAt(fab, clamp(e.clientX - drag.dx, b.left, b.right), clamp(e.clientY - drag.dy, b.top, b.bottom));
+  });
+  const end = (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const moved = drag.moving;
+    drag = null;
+    const fab = fabNow();
+    if (!moved || !fab) return;
+    dragged = true;
+    setTimeout(() => { dragged = false; }, 80); // touch drags aren't followed by a click
+    fab.classList.remove('dragging');
+    settle(fab);
+  };
+  window.addEventListener('pointerup', end);
+  window.addEventListener('pointercancel', end);
+  // With a mouse, the browser would otherwise start dragging the link or picture underneath the button.
+  window.addEventListener('dragstart', (e) => { if (drag) e.preventDefault(); }, true);
+  window.addEventListener('resize', placeFab);
+}
+followPointer();
+
 function paint() {
   const root = document.getElementById('as-root');
   if (!root) return;
   root.innerHTML = String(html`
-    <button class="as-fab ${open ? 'hide' : ''}" data-act="astoggle" aria-label="Open the assistant" title="Assistant">${icon('sparkles')}</button>
+    <button class="as-fab ${open ? 'hide' : ''}" data-act="astoggle" aria-label="Open the assistant" title="Assistant (drag to move)">${icon('sparkles')}</button>
     ${open ? html`<section class="as-panel" role="dialog" aria-label="Assistant">
       <header class="as-head"><div class="row" style="gap:8px">${icon('sparkles', 'sm')}<div><b>Assistant</b>${status?.engine === 'local' ? html`<div class="tiny muted">Built in · learns privately from you</div>` : ''}</div></div>
         <div class="row" style="gap:4px"><button class="iconbtn" data-act="asnew" aria-label="New conversation" title="New conversation">${icon('plus', 'sm')}</button>
@@ -88,6 +177,7 @@ function paint() {
       <form class="as-foot" data-asform><textarea class="input" name="text" rows="1" maxlength="2000" placeholder="${chat.waiting ? 'Tap a button above, or type something else…' : 'Ask or tell me what to do…'}" aria-label="Message" ${busy || !status?.available ? 'disabled' : ''}></textarea>
         <button class="btn primary" type="submit" aria-label="Send" ${busy || !status?.available ? 'disabled' : ''}>${icon('send', 'sm')}</button></form>
     </section>` : ''}`);
+  placeFab();
   const body = root.querySelector('#as-body');
   if (body) body.scrollTop = body.scrollHeight;
   const ta = root.querySelector('textarea');
@@ -173,6 +263,7 @@ export function mountAssistant() {
     root = document.createElement('div');
     root.id = 'as-root';
     document.body.appendChild(root);
+    enableDrag(root);
     root.addEventListener('click', async (e) => {
       const t = e.target.closest('[data-act]');
       if (!t) return;

@@ -706,6 +706,8 @@ label.loading { opacity: .6; pointer-events: none; }
   border: 0; display: grid; place-items: center; color: #fff; background: var(--brand); box-shadow: 0 8px 24px color-mix(in srgb, var(--brand) 40%, transparent); cursor: pointer; }
 .as-fab:hover { filter: brightness(1.08); }
 .as-fab.hide { display: none; }
+.as-fab { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; transition: left .22s var(--ease-out), top .22s var(--ease-out); }
+.as-fab.dragging { transition: none; cursor: grabbing; transform: scale(1.08); }
 .as-panel { position: fixed; z-index: 60; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); width: min(400px, calc(100vw - 32px)); height: min(620px, calc(100dvh - 32px));
   display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--border); border-radius: 18px; box-shadow: 0 18px 50px rgba(0,0,0,.35); overflow: hidden; }
 .as-head { display: flex; align-items: center; justify-content: space-between; padding: 10px 10px 10px 14px; border-bottom: 1px solid var(--border); }
@@ -728,8 +730,9 @@ label.loading { opacity: .6; pointer-events: none; }
 .as-typing span:nth-child(2) { animation-delay: .2s; } .as-typing span:nth-child(3) { animation-delay: .4s; }
 @keyframes as-dot { 0%, 80%, 100% { opacity: .25; } 40% { opacity: 1; } }
 @media (min-width: 960px) { .as-fab { bottom: 24px; right: 24px; } }
+@media (min-width: 720px) { .as-panel.left { right: auto; left: 16px; } }
 @media (max-width: 719px) { .as-panel { right: 0; left: 0; bottom: 0; width: 100%; height: min(86dvh, 640px); border-radius: 18px 18px 0 0; } }
-@media (prefers-reduced-motion: reduce) { .as-typing span { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .as-typing span { animation: none; } .as-fab { transition: none; } }
 
 /* ═════════ v3.19: everything fits on phones (iPhone especially) ═════════ */
 /* iPhone Safari enlarges text on its own in some blocks; keep the sizes we set. */
