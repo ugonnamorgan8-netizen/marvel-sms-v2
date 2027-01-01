@@ -61,6 +61,7 @@ function itemHtml(it) {
   return html`<div class="as-card ${it.state}">
     <div class="row" style="gap:8px;align-items:flex-start">${icon(it.kind === 'tap' ? 'phone' : 'zap', 'sm')}<div class="grow"><b>${it.summary || 'Action'}</b>
       ${it.detail ? html`<div class="tiny muted" style="font-family:ui-monospace,Consolas,monospace">${it.detail}</div>` : ''}
+      ${it.fields?.length ? html`<div class="tiny" style="overflow-wrap:anywhere;margin-top:4px">${it.fields.map(([k, v]) => html`<div><span class="muted">${k.replace(/_/g, ' ')}:</span> ${v}</div>`)}</div>` : ''}
       ${it.note ? html`<div class="small" style="color:var(--bad)">${it.note}</div>` : ''}</div>
       ${!waiting && st ? html`<span class="badge ${st[0]}">${st[1]}</span>` : ''}${decisions[it.id] && it.state === 'waiting' ? html`<span class="badge">…</span>` : ''}</div>
     ${waiting ? html`<div class="row" style="gap:8px;margin-top:8px"><button class="btn sm primary" data-act="asyes" data-id="${it.id}">${it.kind === 'tap' ? it.summary : 'Do it'}</button><button class="btn sm ghost" data-act="asno" data-id="${it.id}">Not now</button></div>` : ''}

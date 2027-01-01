@@ -8,6 +8,7 @@ const db = require('../db');
 const audit = require('../audit');
 const { requirePerm } = require('../auth');
 const { notify } = require('../services');
+const { passwordCheckLimiter } = require('../ratelimit');
 const { h, str, id, bad, forbidden, notFound, HttpError } = require('../util');
 
 const devOnly = [requirePerm('accounts.delete')];
@@ -24,7 +25,7 @@ router.get('/dev/delete-pin', ...devOnly, h(async (req, res) => {
 }));
 
 /** Create or change the delete PIN. Needs the developer's account password, so a borrowed session can't set one. */
-router.post('/dev/delete-pin', ...devOnly, h(async (req, res) => {
+router.post('/dev/delete-pin', ...devOnly, passwordCheckLimiter, h(async (req, res) => {
   const password = str(req.body.password, 'Your account password', { required: true, max: 200 });
   const pin = String(req.body.pin || '');
   if (!/^\d{4}$/.test(pin)) throw bad('The delete PIN must be exactly 4 digits');
@@ -84,20 +85,25 @@ async function erase(c, u) {
  */
 async function verifyPin(req, pin, entity = 'user', entityId = null) {
   pin = String(pin || '');
-  const me = await db.one('SELECT delete_pin_hash, delete_pin_fails, delete_pin_locked_until FROM users WHERE id=$1', [req.user.id]);
+  const me = await db.one('SELECT delete_pin_hash FROM users WHERE id=$1', [req.user.id]);
   if (!me.delete_pin_hash) throw bad('Create your PIN first (System → Accounts → Create PIN)');
-  if (me.delete_pin_locked_until && new Date(me.delete_pin_locked_until) > new Date()) {
+  // Counted before the PIN is checked, in one step, so many guesses sent at the same moment can't slip past the limit.
+  const t = await db.one(
+    `UPDATE users SET delete_pin_fails = CASE WHEN delete_pin_locked_until IS NOT NULL THEN 1 ELSE delete_pin_fails + 1 END,
+                      delete_pin_locked_until = CASE WHEN delete_pin_locked_until IS NULL AND delete_pin_fails + 1 >= $2 THEN now() + make_interval(mins => $3) END
+      WHERE id=$1 AND (delete_pin_locked_until IS NULL OR delete_pin_locked_until <= now()) RETURNING delete_pin_fails AS fails`, [req.user.id, MAX_FAILS, LOCK_MIN]);
+  if (!t) {
+    me.delete_pin_locked_until = (await db.one('SELECT delete_pin_locked_until AS at FROM users WHERE id=$1', [req.user.id])).at;
     throw new HttpError(429, `Too many wrong PINs. PIN actions are locked until ${new Date(me.delete_pin_locked_until).toLocaleTimeString('en-NG', { hour: '2-digit', minute: '2-digit', timeZone: db.TZ })}.`);
   }
   if (!/^\d{4}$/.test(pin) || !(await bcrypt.compare(pin, me.delete_pin_hash))) {
-    const fails = me.delete_pin_fails + 1;
+    const fails = t.fails;
     const lock = fails >= MAX_FAILS;
-    await db.query(`UPDATE users SET delete_pin_fails=$2, delete_pin_locked_until=CASE WHEN $3 THEN now() + make_interval(mins => $4) END WHERE id=$1`, [req.user.id, lock ? 0 : fails, lock, LOCK_MIN]);
     await audit.log(req, 'dev.delete_pin_wrong', entity, entityId, { attempt: fails, locked: lock });
     if (lock) await notify(watcher(req), { title: 'PIN actions locked', body: `${MAX_FAILS} wrong PINs were entered on ${req.user.full_name}'s ${ROLE_NAME[req.user.role]} account. Deletions and database changes are locked for ${LOCK_MIN} minutes.`, kind: 'alert', link: '#/audit' });
     throw bad(lock ? `Wrong PIN. PIN actions are now locked for ${LOCK_MIN} minutes and the ${req.user.role === 'ceo' ? 'developer has' : 'CEO has'} been alerted.` : `Wrong PIN. ${MAX_FAILS - fails} attempt${MAX_FAILS - fails === 1 ? '' : 's'} left.`);
   }
-  await db.query('UPDATE users SET delete_pin_fails=0 WHERE id=$1', [req.user.id]);
+  await db.query('UPDATE users SET delete_pin_fails=0, delete_pin_locked_until=NULL WHERE id=$1', [req.user.id]);
 }
 
 router.post('/dev/accounts/:id/delete', ...devOnly, h(async (req, res) => {

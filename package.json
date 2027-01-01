@@ -10,6 +10,7 @@
     "migrate": "node server/migrate.js",
     "seed:demo": "node server/seed-demo.js",
     "check": "node --check server/index.js",
+    "test": "node --test \"test/*.test.mjs\"",
     "vercel-build": "node server/migrate.js"
   },
   "engines": {

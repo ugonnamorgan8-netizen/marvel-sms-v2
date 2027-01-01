@@ -61,9 +61,16 @@ async function studentDetail(sid) {
   return { student: decorate(s), charges, payments, sessions, attempts };
 }
 
+/** The office's private notes and fraud warnings are not for the student. */
+function hideOfficeNotes(d) {
+  Object.assign(d.student, { notes: null, dssp_error: null });
+  d.payments = d.payments.map((p) => ({ ...p, flags: [], note: null }));
+  return d;
+}
 router.get('/students/me', h(async (req, res) => {
   if (req.user.role !== 'student') throw forbidden();
   const d = await studentDetail(req.user.id);
+  hideOfficeNotes(d);
   const prices = (await getSettings()).price_list || [];
   d.license_fee = Number(prices.find((p) => p.kind === 'license')?.amount || 0);
   res.json(d);
@@ -143,7 +150,8 @@ router.post('/students/me/passport', h(async (req, res) => {
 router.get('/students/:id', h(async (req, res) => {
   const sid = id(req.params.id);
   await assertStudentAccess(req.user, sid);
-  res.json(await studentDetail(sid));
+  const d = await studentDetail(sid);
+  res.json(req.user.role === 'student' ? hideOfficeNotes(d) : d);
 }));
 
 /** licenceRequired: new registrations must include every licence detail (surname, blood group, state of origin…). */
@@ -405,6 +413,8 @@ router.get('/staff/:id/activity', requirePerm('staff.view'), h(async (req, res) 
     db.many('SELECT day, clock_in, clock_out, ip_in FROM staff_attendance WHERE user_id=$1 ORDER BY day DESC LIMIT 31', [uid]),
   ]);
   if (!user) throw notFound('User');
+  // An admin doesn't get to watch the CEO or the developer (their sign-in times, addresses and actions).
+  if (req.user.role === 'admin' && ['ceo', 'developer'].includes(user.role)) return res.json({ user, actions: [], logins: [], attendance: [], restricted: true });
   res.json({ user, actions, logins, attendance });
 }));
 

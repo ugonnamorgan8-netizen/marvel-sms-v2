@@ -13,6 +13,7 @@ const db = require('../db');
 const { ROLE_LABEL } = require('../auth');
 const { getSettings } = require('../services');
 const { h, str, id, bad, forbidden, notFound, HttpError } = require('../util');
+const { rateLimit, store, userOrIpKey } = require('../ratelimit');
 const catalog = require('../assistant/catalog');
 const local = require('../assistant/local');
 
@@ -39,7 +40,10 @@ const NO_WRITE = [
   [/^\/uploads|^\/payments\/submit$|^\/students\/me\/passport$|^\/cbt\/questions\/parse-pdf$|^\/bank-feed\/import$|^\/certificates\/templates$/, 'This needs a file, so it has to be done on the page.'],
   [/^\/cbt\/(exams\/\d+\/start|attempts\/)/, 'Exams must be taken by the student on the CBT page.'],
   [/^\/public\//, 'Not available.'],
+  [/\/reset-password$|^\/students$|^\/staff$|^\/bank-feed-setup$/, 'This creates a password or key that is shown only once, so it has to be done on the page itself.'],
 ];
+/** The path as the server will read it: routes ignore capitals and a last slash, and %61 is just "a". */
+const plainPath = (p) => decodeURIComponentSafe(p.split('?')[0]).toLowerCase().replace(/\/{2,}/g, '/').replace(/(.)\/+$/, '$1');
 
 const PAGES = [
   ['/', 'Home', null], ['/students', 'Students', 'students.view'], ['/students/:id', 'One student (use their id)', 'students.view'],
@@ -182,14 +186,14 @@ async function prepare(call, req) {
   if (call.name === 'look_up') {
     const p = cleanPath(inp.path);
     if (!p) return fail('That is not an API path.');
-    if (FILE_PATH.test(p.split('?')[0])) return fail('That is a file. Open the page that has it instead (open_page).');
+    if (FILE_PATH.test(plainPath(p))) return fail('That is a file. Open the page that has it instead (open_page).');
     const r = await callApi(req, 'GET', p);
     return done(clip(r), r.status >= 400 ? { is_error: true } : {});
   }
   if (call.name === 'do_action') {
     const p = cleanPath(inp.path);
     if (!p || !['POST', 'PUT'].includes(inp.method)) return fail('That is not an API path and method.');
-    const block = NO_WRITE.find(([re]) => re.test(p.split('?')[0]));
+    const block = NO_WRITE.find(([re]) => re.test(plainPath(p)));
     if (block) return fail(block[1]);
     let body;
     try { body = JSON.parse(inp.body_json || '{}'); } catch { return fail(JSON.stringify({ INVALID_JSON: inp.body_json })); }
@@ -248,6 +252,10 @@ async function track(userId, usage, { message = false } = {}) {
        output_tokens = assistant_usage.output_tokens + EXCLUDED.output_tokens`,
     [userId, message ? 1 : 0, usage ? 1 : 0, (usage?.input_tokens || 0) + (usage?.cache_creation_input_tokens || 0), usage?.cache_read_input_tokens || 0, usage?.output_tokens || 0]);
 }
+/** Uses up one of today's messages in a single step, so many sent at once can't go past the limit. False when none are left. */
+const spend = async (userId, limit) => !!(limit >= 1 && await db.one(
+  `INSERT INTO assistant_usage (user_id, day, messages) VALUES ($1, (now() AT TIME ZONE '${db.TZ}')::date, 1)
+   ON CONFLICT (user_id, day) DO UPDATE SET messages = assistant_usage.messages + 1 WHERE assistant_usage.messages < $2 RETURNING messages`, [userId, limit]));
 const save = (chat) => db.query('UPDATE assistant_chats SET messages=$2, pending=$3, updated_at=now() WHERE id=$1', [chat.id, JSON.stringify(chat.messages), chat.pending ? JSON.stringify(chat.pending) : null]);
 
 /** Runs the model until it finishes, needs the person, or the time budget is used. Returns client actions to run. */
@@ -290,6 +298,11 @@ async function advance(chat, req) {
 }
 
 // ───── What the browser shows ─────
+function bodyFields(json) {
+  let o; try { o = JSON.parse(json || '{}'); } catch { return null; }
+  const all = Object.entries(o && typeof o === 'object' ? o : {}).map(([k, v]) => { const t = typeof v === 'string' ? v : JSON.stringify(v); return [k, t.length > 300 ? t.slice(0, 300) + `… (${t.length} characters)` : t]; });
+  return all.length > 30 ? [...all.slice(0, 30), ['…', `and ${all.length - 30} more`]] : all;
+}
 function view(chat) {
   const out = [];
   const results = {};
@@ -312,6 +325,8 @@ function view(chat) {
           who: 'action', id: b.id, kind: b.name === 'do_action' ? 'confirm' : 'tap', feature: b.input?.feature,
           summary: b.name === 'do_action' ? b.input?.summary : FEATURES[b.input?.feature]?.label,
           detail: b.name === 'do_action' ? `${b.input?.method} ${b.input?.path}` : null,
+          // The AI writes the summary, so the real values are shown too: a tricked AI can't describe one thing and do another.
+          fields: b.name === 'do_action' && chat.engine === 'claude' ? bodyFields(b.input?.body_json) : null,
           state: p?.wait ? 'waiting' : !r ? 'stopped' : /chose not to|moved on/.test(String(r.content)) ? 'declined' : r.is_error ? 'failed' : 'done',
           note: r?.is_error ? (parsed?.data?.error || String(r.content).slice(0, 200)) : null,
         });
@@ -336,6 +351,9 @@ const ownChat = async (req) => {
   return c;
 };
 
+// Each message can mean several lookups (and, with a paid AI, money), so they can't be fired off endlessly.
+const chatLimiter = rateLimit({ windowMs: 60_000, limit: 30, standardHeaders: true, legacyHeaders: false, store: store('assistant'), keyGenerator: userOrIpKey, message: { error: 'That was a lot of messages. Please wait a minute.' } });
+
 router.get('/assistant/status', h(async (req, res) => {
   const s = (await getSettings()).assistant || { enabled: true, daily_messages: 60 };
   const used = await db.one(`SELECT messages FROM assistant_usage WHERE user_id=$1 AND day=(now() AT TIME ZONE '${db.TZ}')::date`, [req.user.id]);
@@ -355,31 +373,36 @@ router.post('/assistant/chat/new', h(async (req, res) => {
 }));
 
 /** The person sends a message. Anything still waiting is treated as not done. */
-router.post('/assistant/chat', h(async (req, res) => {
+router.post('/assistant/chat', chatLimiter, h(async (req, res) => {
   const s = await settingsOrThrow();
   const text = str(req.body.text, 'Message', { required: true, max: 2000 });
-  const used = await db.one(`SELECT messages FROM assistant_usage WHERE user_id=$1 AND day=(now() AT TIME ZONE '${db.TZ}')::date`, [req.user.id]);
-  if (engine() === 'claude' && (used?.messages || 0) >= (s.daily_messages || 60)) throw new HttpError(429, `You've reached today's limit of ${s.daily_messages} assistant messages. It resets at midnight.`);
+  if (engine() === 'claude' && !(await spend(req.user.id, s.daily_messages || 60))) throw new HttpError(429, `You've reached today's limit of ${s.daily_messages} assistant messages. It resets at midnight.`);
   let chat = req.body.chat_id ? await db.one('SELECT * FROM assistant_chats WHERE id=$1 AND user_id=$2', [id(req.body.chat_id), req.user.id]) : await latestChat(req.user.id);
   if (!chat || chat.engine !== engine()) chat = await newChat(req.user.id); // a conversation stays with the engine it started on
   const content = [];
   for (const p of chat.pending || []) content.push(toResult(p.wait ? { ...p, result: 'The person moved on without confirming, so this was not done.' } : p));
+  // An action that was cut off half-way (the server stopped): say so, rather than leave the conversation stuck.
+  const last = chat.messages[chat.messages.length - 1];
+  if (!chat.pending && last?.role === 'assistant' && Array.isArray(last.content)) {
+    for (const b of last.content) if (b.type === 'tool_use') content.push(toResult({ id: b.id, result: 'This was interrupted; it may or may not have been done. Check before repeating it.', is_error: true }));
+  }
   content.push({ type: 'text', text });
   // A tapped option (built-in assistant): which request, and the wording it should learn for this person.
   const pickIntent = str(req.body.pick, 'Option', { max: 120 });
   if (pickIntent && chat.engine === 'local') content.push({ type: 'pick', intent: pickIntent, phrase: str(req.body.phrase, 'Phrase', { max: 2000 }) || text });
   chat.messages.push({ role: 'user', content });
   chat.pending = null;
-  if (chat.engine === 'claude') await track(req.user.id, null, { message: true }); // the daily limit is for the paid assistant only
   const r = await advance(chat, req);
   res.json({ ...view(chat), state: r.state, actions: r.clientActions });
 }));
 
 /** The person answers what was waiting: Do it / Not now, or the outcome of a phone feature. */
-router.post('/assistant/chat/:id/decide', h(async (req, res) => {
+router.post('/assistant/chat/:id/decide', chatLimiter, h(async (req, res) => {
   await settingsOrThrow();
   const chat = await ownChat(req);
   if (!chat.pending) throw bad('Nothing is waiting for you');
+  // Claimed in one step: two taps at the same moment must not do it twice.
+  if (!(await db.one('UPDATE assistant_chats SET pending=NULL WHERE id=$1 AND pending IS NOT NULL RETURNING id', [chat.id]))) throw bad('Nothing is waiting for you');
   const d = req.body.decisions && typeof req.body.decisions === 'object' ? req.body.decisions : {};
   const items = [];
   for (const p of chat.pending) {
@@ -409,7 +432,7 @@ router.post('/assistant/memory/forget', h(async (req, res) => {
 }));
 
 /** Picks up a turn that ran out of time. */
-router.post('/assistant/chat/:id/continue', h(async (req, res) => {
+router.post('/assistant/chat/:id/continue', chatLimiter, h(async (req, res) => {
   await settingsOrThrow();
   const chat = await ownChat(req);
   if (chat.pending) return res.json({ ...view(chat), state: 'waiting', actions: [] });

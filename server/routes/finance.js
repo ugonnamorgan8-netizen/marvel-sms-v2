@@ -47,10 +47,13 @@ router.post('/uploads', uploadLimiter, h(async (req, res) => {
 }));
 
 router.get('/uploads/:id', h(async (req, res) => {
-  const u = await db.one('SELECT id, owner_id, mime, data, purpose FROM uploads WHERE id = $1', [id(req.params.id)]);
+  const u = await db.one('SELECT up.id, up.owner_id, up.mime, up.data, up.purpose, o.role AS owner_role FROM uploads up LEFT JOIN users o ON o.id = up.owner_id WHERE up.id = $1', [id(req.params.id)]);
   if (!u) throw notFound('File');
-  const shared = u.purpose === 'avatar' || u.purpose === 'certificate'; // visible to any signed-in user
-  const staffOk = can(req.user, 'payments.view') || can(req.user, 'expenses.view');
+  // Profile photos: staff photos are for everyone signed in, student photos only for staff (and the student).
+  // Certificate artwork includes the signature, so only people who handle certificates can open it.
+  const shared = u.purpose === 'avatar' ? req.user.role !== 'student' || u.owner_role !== 'student'
+    : u.purpose === 'certificate' && (can(req.user, 'certificates.design') || can(req.user, 'certificates.manage'));
+  const staffOk = u.purpose === 'document' && (can(req.user, 'payments.view') || can(req.user, 'expenses.view'));
   if (!shared && u.owner_id !== req.user.id && !staffOk) {
     // a student may see proofs attached to their own payments (e.g. uploaded by the office)
     const mine = await db.one('SELECT 1 FROM payments WHERE proof_id = $1 AND student_id = $2', [u.id, req.user.id]);
@@ -286,7 +289,7 @@ router.post('/payments/submit', h(async (req, res) => {
   });
   const out = await autoMatch(row);
   if (out.proof_id && out.status === 'pending') later(checkReceipt(out.id));
-  res.status(201).json(out);
+  res.status(201).json(req.user.role === 'student' ? forStudent(out) : out);
 }));
 
 /** Office records a payment made at the desk (POS/cash/transfer). */
@@ -356,8 +359,10 @@ router.get('/payments', requirePerm('payments.view'), h(async (req, res) => {
   res.json(rows);
 }));
 
+/** What a student may see of their own payment: not the office's fraud warnings or notes. */
+const forStudent = (p) => ({ ...p, flags: [], note: null });
 router.get('/payments/mine', h(async (req, res) => {
-  res.json(await db.many(`${PAY_SELECT} WHERE p.student_id = $1 ORDER BY p.created_at DESC`, [req.user.id]));
+  res.json((await db.many(`${PAY_SELECT} WHERE p.student_id = $1 ORDER BY p.created_at DESC`, [req.user.id])).map(forStudent));
 }));
 
 router.get('/payments/:id', h(async (req, res) => {
@@ -367,7 +372,7 @@ router.get('/payments/:id', h(async (req, res) => {
   const history = can(req.user, 'payments.view')
     ? await db.many(`SELECT at, actor_name, actor_role, action, details FROM audit_log WHERE entity='payment' AND entity_id=$1 ORDER BY id`, [String(p.id)])
     : [];
-  res.json({ ...p, history });
+  res.json({ ...(can(req.user, 'payments.view') ? p : forStudent(p)), history });
 }));
 
 router.post('/payments/:id/confirm', requirePerm('payments.confirm'), h(async (req, res) => {

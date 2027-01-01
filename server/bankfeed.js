@@ -65,6 +65,21 @@ function payerFrom(narr, t) {
   return seg || null;
 }
 
+/**
+ * Every different amount written in an alert, leaving out the account balance. The sender of a transfer chooses its description, so
+ * "CR: NGN120,000.00" typed there on a ₦100 transfer looks just like the bank's own words. An alert that mentions more than one
+ * amount can therefore never be trusted to say which one arrived.
+ */
+function amountsIn(t) {
+  const noBal = t.replace(/\b(?:Bal(?:ance)?|Charges?|Fees?|VAT|Stamp duty)\.?[ \t]*[:=\-]?[ \t]*(?:NGN|N)?[ \t]?[\d,]+(?:\.\d{1,2})?/gi, ' ');
+  const out = new Set();
+  for (const m of noBal.matchAll(/(?<![A-Za-z])(?:NGN|N)\s?:?\s?(\d[\d,]*(?:\.\d{1,2})?)|(?<![\d.,])(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+\.\d{2})(?!\.?\d)/gi)) {
+    const v = parseFloat((m[1] || m[2]).replace(/,/g, ''));
+    if (Number.isFinite(v) && v > 0) out.add(v);
+  }
+  return [...out];
+}
+
 /** Parse one bank alert (SMS text or email body, any Nigerian bank format). */
 function parseAlert(text) {
   const t = normalize(text);
@@ -79,6 +94,11 @@ function parseAlert(text) {
     const noBal = t.replace(/(?:Avail(?:able)?\s*)?Bal(?:ance)?\s*[:=\-]?\s*(?:NGN|N)?\s?[\d,]+(?:\.\d{1,2})?/gi, ' ');
     amount = money(noBal);
   }
+  // More than one amount: take the smallest (never credits too much) and leave it for a person to check.
+  const all = amountsIn(t);
+  if (amount && !all.includes(amount)) all.push(amount);
+  const ambiguous = all.length > 1;
+  if (ambiguous) amount = Math.min(...all);
   const narration = field(t, ['Narration', 'Narr', 'Description', 'Desc', 'Des', 'Remarks', 'Remark', 'Details', 'Purpose']);
   const reference = field(t, ['Transaction Reference', 'Transaction Ref', 'Trans Ref', 'Session ID', 'SessionID', 'Reference', 'Ref']);
   const acct = field(t, ['Account Number', 'Account No', 'Acct', 'Acc', 'A/C', 'Ac', 'Account']);
@@ -88,7 +108,7 @@ function parseAlert(text) {
   const timeStr = field(t, ['Time']) || '';
   const txn_at = parseDate(`${dateStr} ${timeStr}`) || parseDate(t);
   return {
-    direction, amount, narration: narration ? narration.slice(0, 300) : null, reference: reference ? reference.replace(/\s+/g, '').slice(0, 80) : null,
+    direction, amount, ambiguous, narration: narration ? narration.slice(0, 300) : null, reference: reference ? reference.replace(/\s+/g, '').slice(0, 80) : null,
     payer: payerFrom(narration, t), account_hint, txn_at, student_code: studentCode(narration) || studentCode(t), text: t,
   };
 }
@@ -214,11 +234,12 @@ async function matchAlert(alertId, { studentId = null, by = null } = {}) {
   return result;
 }
 
+const CHECK_NOTE = 'This alert mentions more than one amount, so it was not confirmed automatically. Check the real amount in the bank app before assigning it.';
 /** A student/staff just reported a transfer: see if the bank already told us about it. */
 async function matchPayment(paymentId) {
   const p = await db.one(`SELECT p.*, sp.student_code, u.full_name FROM payments p JOIN student_profiles sp ON sp.user_id=p.student_id JOIN users u ON u.id=p.student_id WHERE p.id=$1`, [paymentId]);
   if (!p || p.status !== 'pending' || p.method !== 'transfer') return null;
-  const alerts = await db.many(`SELECT * FROM bank_alerts WHERE status='unmatched' AND direction='credit' AND amount=$1 AND received_at > now() - interval '14 days' ORDER BY received_at`, [p.amount]);
+  const alerts = await db.many(`SELECT * FROM bank_alerts WHERE status='unmatched' AND direction='credit' AND amount=$1 AND note IS DISTINCT FROM $2 AND received_at > now() - interval '14 days' ORDER BY received_at`, [p.amount, CHECK_NOTE]);
   const byCode = alerts.find((a) => a.student_code && a.student_code.toUpperCase() === p.student_code.toUpperCase());
   const byName = alerts.filter((a) => !a.student_code && Math.max(nameScore(a.payer || a.narration, p.payer_name), nameScore(a.payer || a.narration, p.full_name)) >= 1);
   const hit = byCode || (byName.length === 1 ? byName[0] : null);
@@ -233,7 +254,7 @@ async function matchPayment(paymentId) {
 async function ingest(parsed, meta) {
   const s = await getSettings();
   const fp = fingerprint(parsed, meta.source);
-  let status = 'unmatched', note = null, twinId = null;
+  let status = 'unmatched', note = null, twinId = null, twinOf = null;
   if (parsed.direction !== 'credit' || !parsed.amount) { status = 'ignored'; note = parsed.direction === 'debit' ? 'Debit (money out)' : 'Not a credit alert'; }
   const acct = String(s.bank.account_number || '');
   if (status === 'unmatched' && parsed.account_hint && acct && !acct.endsWith(parsed.account_hint)) { status = 'rejected'; note = `Alert is for account ending ${parsed.account_hint}, not the school account`; }
@@ -247,17 +268,43 @@ async function ingest(parsed, meta) {
         ORDER BY received_at LIMIT 1`, [parsed.amount, parsed.reference, parsed.txn_at, parsed.student_code]);
     if (twin) { status = 'duplicate'; note = `Same transaction as alert #${twin.id}`; twinId = twin.id; }
   }
-  const row = await db.one(
-    `INSERT INTO bank_alerts (source, sender, raw, fingerprint, direction, amount, narration, reference, payer, account_hint, txn_at, student_code, status, note, ip, twin_of)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) ON CONFLICT (fingerprint) DO NOTHING RETURNING *`,
-    [meta.source, meta.sender || null, String(meta.raw || parsed.text).slice(0, 8000), fp, parsed.direction, parsed.amount, parsed.narration, parsed.reference,
-      parsed.payer, parsed.account_hint, parsed.txn_at, parsed.student_code, status, note, meta.ip || null, twinId]);
+  const row = await db.tx(async (c) => {
+    await c.query('SELECT pg_advisory_xact_lock(hashtext($1))', ['bank-alert|' + parsed.amount]); // two reports arriving together are handled one after the other
+    if (await c.one('SELECT 1 FROM bank_alerts WHERE fingerprint=$1', [fp])) return null; // the very same message again
+    let replacedId = null;
+    // The same transfer can be reported by both the SMS forwarder and the email script, in different words: count it once.
+    if (status === 'unmatched' && ['sms', 'email'].includes(meta.source)) {
+      const twin = await c.one(
+        `SELECT a.id, a.status, a.student_code FROM bank_alerts a WHERE a.source = $1 AND a.direction='credit' AND a.amount=$2 AND a.status IN ('matched','unmatched')
+            AND a.received_at > now() - interval '3 hours' AND ($3::timestamptz IS NULL OR a.txn_at IS NULL OR abs(extract(epoch FROM (a.txn_at - $3::timestamptz))) <= 86400)
+            AND ($4::text IS NULL OR a.student_code IS NULL OR upper(a.student_code)=upper($4)) AND ($5::text IS NULL OR a.reference IS NULL OR upper(a.reference)=upper($5))
+            AND NOT EXISTS (SELECT 1 FROM bank_alerts x WHERE x.twin_of = a.id AND x.source = $6)
+          ORDER BY a.received_at LIMIT 1`, [meta.source === 'sms' ? 'email' : 'sms', parsed.amount, parsed.txn_at, parsed.student_code, parsed.reference, meta.source]);
+      // When only the newer report names the student, it replaces the waiting one.
+      const replaced = twin && twin.status === 'unmatched' && parsed.student_code && !twin.student_code
+        && await c.one(`UPDATE bank_alerts SET status='duplicate', note='Same transfer as a newer alert that names the student', updated_at=now() WHERE id=$1 AND status='unmatched' RETURNING id`, [twin.id]);
+      if (replaced) replacedId = twin.id;
+      else if (twin) { status = 'duplicate'; note = `Same transaction as alert #${twin.id}`; twinOf = twin.id; }
+    }
+    if (status === 'unmatched' && parsed.ambiguous) note = CHECK_NOTE;
+    const r = await c.one(
+      `INSERT INTO bank_alerts (source, sender, raw, fingerprint, direction, amount, narration, reference, payer, account_hint, txn_at, student_code, status, note, ip, twin_of)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) ON CONFLICT (fingerprint) DO NOTHING RETURNING *`,
+      [meta.source, meta.sender || null, String(meta.raw || parsed.text).slice(0, 8000), fp, parsed.direction, parsed.amount, parsed.narration, parsed.reference,
+        parsed.payer, parsed.account_hint, parsed.txn_at, parsed.student_code, status, note, meta.ip || null, twinId || twinOf]);
+    if (r && replacedId) await c.query('UPDATE bank_alerts SET twin_of=$2 WHERE id=$1', [replacedId, r.id]);
+    return r;
+  });
   if (!row) return { duplicate: true };
   if (twinId) await db.query(`UPDATE bank_alerts SET statement_seen_at=now(), updated_at=now() WHERE id=$1`, [twinId]);
   if (status === 'rejected') {
     await notify({ role: 'ceo' }, { title: 'Bank alert rejected', body: `${note}. If this keeps happening, someone may be sending fake alerts.`, kind: 'alert', link: '#/payments?tab=bank' });
   }
   if (status !== 'unmatched') return { id: row.id, status };
+  if (parsed.ambiguous) {
+    await notify({ roles: ['receptionist', 'admin', 'ceo'] }, { title: 'Check this bank alert', body: 'A bank alert mentions more than one amount. Someone may be trying to make a small transfer look bigger. Compare it with the bank app before assigning it.', kind: 'alert', link: '#/payments?tab=bank' });
+    return { id: row.id, status: 'unmatched', needs_check: true };
+  }
   const m = await matchAlert(row.id);
   if (!m?.matched) {
     await notify({ roles: ['receptionist', 'admin'] }, { title: 'Payment needs a student', body: `${ngn(row.amount)} arrived${row.payer ? ' from ' + row.payer : ''} without a Student ID. Assign it to the right student.`, kind: 'payment', link: '#/payments?tab=bank' });

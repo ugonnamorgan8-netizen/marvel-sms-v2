@@ -295,7 +295,9 @@ router.get('/reports/statement/:id.pdf', h(async (req, res) => {
 
 function csv(res, name, cols, rows) {
   const esc = (v) => {
-    const t = v == null ? '' : v instanceof Date ? v.toISOString() : String(v);
+    let t = v == null ? '' : v instanceof Date ? v.toISOString() : String(v);
+    // Text starting like a formula would run when the file is opened in Excel; a leading ' keeps it as text. Plain numbers and phones are left alone.
+    if (/^\s*[=@+\-\t\r]/.test(t) && !/^[+-]?\d[\d .]*$/.test(t)) t = `'${t}`;
     return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
   };
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');
@@ -459,7 +461,7 @@ router.get('/system/backup', requirePerm('system.manage', 'settings.business'), 
   const out = { exported_at: new Date().toISOString(), by: req.user.username, tables: {} };
   for (const t of tables) {
     const rows = await db.many(`SELECT * FROM ${t} ORDER BY 1`);
-    out.tables[t] = t === 'users' ? rows.map(({ password_hash, ...r }) => r) : rows;
+    out.tables[t] = t === 'users' ? rows.map(({ password_hash, delete_pin_hash, ...r }) => r) : rows;
   }
   out.tables.uploads = await db.many('SELECT id, owner_id, mime, size, sha256, created_at FROM uploads ORDER BY id');
   await audit.log(req, 'system.backup_downloaded', 'system', null, {});

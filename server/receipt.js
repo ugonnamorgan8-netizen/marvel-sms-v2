@@ -53,6 +53,27 @@ function pickAmount(text) {
   return null;
 }
 
+/** Width x height written in the picture's header (0 when unknown). A tiny file can claim a gigantic picture and exhaust the server's memory. */
+function pixels(b) {
+  if (b.length > 24 && b.readUInt32BE(0) === 0x89504e47) return b.readUInt32BE(16) * b.readUInt32BE(20);
+  if (b.length > 30 && b.toString('latin1', 8, 12) === 'WEBP') {
+    const t = b.toString('latin1', 12, 16);
+    if (t === 'VP8X') return (b.readUIntLE(24, 3) + 1) * (b.readUIntLE(27, 3) + 1);
+    if (t === 'VP8L') { const v = b.readUInt32LE(21); return ((v & 0x3fff) + 1) * (((v >>> 14) & 0x3fff) + 1); }
+    return (b.readUInt16LE(26) & 0x3fff) * (b.readUInt16LE(28) & 0x3fff);
+  }
+  let most = 0; // JPEG: the largest size any frame header declares
+  for (let i = 2; i + 9 < b.length && b[i] === 0xff;) {
+    const m = b[i + 1];
+    if (m === 0xff) { i++; continue; }
+    if (m === 0xda) break;
+    if (m >= 0xc0 && m <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(m)) most = Math.max(most, b.readUInt16BE(i + 5) * b.readUInt16BE(i + 7));
+    i += 2 + b.readUInt16BE(i + 2);
+  }
+  return most;
+}
+const MAX_PIXELS = 50_000_000; // more than any phone screenshot; bigger ones are left for staff to read
+
 let workerP = null;
 async function worker() {
   if (!workerP) {
@@ -69,6 +90,8 @@ async function worker() {
 /** OCR an image buffer and return { amount, how } or null. Never throws. */
 async function readAmount(buf, mime) {
   if (!buf || !/^image\/(jpeg|png|webp)$/.test(mime || '')) return null;
+  const px = pixels(buf);
+  if (!px || px > MAX_PIXELS) return null;
   try {
     const w = await worker();
     const { data } = await w.recognize(buf);
@@ -79,4 +102,4 @@ async function readAmount(buf, mime) {
   }
 }
 
-module.exports = { readAmount, pickAmount };
+module.exports = { readAmount, pickAmount, pixels, MAX_PIXELS };

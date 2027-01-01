@@ -145,6 +145,7 @@ export async function detail(ctx) {
       ${manage ? html`<div class="row wrap"><button class="btn sm" data-act="edit">${icon('settings')} Edit</button><button class="btn sm" data-act="reset">${icon('key')} Reset password</button>
         <button class="btn sm" data-act="logout">${icon('logout')} Sign out everywhere</button>
         ${u.status === 'active' ? html`<button class="btn sm danger" data-act="suspend">Suspend</button>` : html`<button class="btn sm ok" data-act="activate">Re-activate</button>`}</div>` : ''}</div></div>
+    ${d.restricted ? html`<p class="small muted">Activity of the CEO and the developer is private.</p>` : ''}
     <div class="grid lg-g3">
       <div class="card pad0"><div class="card-head" style="padding:14px 16px 0"><h3>Recent actions</h3>${can('audit.view') ? html`<a class="small" href="#/audit?actor_id=${u.id}">Full history</a>` : ''}</div>
         <div class="list">${d.actions.length ? d.actions.slice(0, 40).map((a) => html`<div class="item"><div class="grow"><div class="t small">${a.action}</div><div class="s tiny">${dateTime(a.at)}${a.entity ? ` · ${a.entity} #${a.entity_id || ''}` : ''}</div></div></div>`) : html`<div class="empty small">No actions yet</div>`}</div></div>

@@ -18,7 +18,7 @@ async function addDiscount(c, req, { student_id, amount, applies_to = 'training'
   const target = oneOf(applies_to, 'Discount applies to', ['training', 'license'], { required: true });
   const note = str(reason, 'Reason', { max: 160 });
   const st = await c.one(`SELECT u.full_name, co.name AS course_name FROM users u JOIN student_profiles sp ON sp.user_id = u.id
-                            LEFT JOIN courses co ON co.id = sp.course_id WHERE u.id=$1 AND u.role='student'`, [student_id]);
+                            LEFT JOIN courses co ON co.id = sp.course_id WHERE u.id=$1 AND u.role='student' FOR UPDATE OF u`, [student_id]); // one discount at a time per student, so two can't both use the same room
   if (!st) throw notFound('Student');
   // A discount can never be more than what is left of that package's price after earlier discounts.
   const kinds = target === 'training' ? ['course'] : ['license'];

@@ -77,7 +77,8 @@ async function meta() {
   return out;
 }
 async function tableMeta(name) {
-  const m = (await meta())[name];
+  const all = await meta();
+  const m = Object.hasOwn(all, name) ? all[name] : null;
   if (!m) throw notFound('Table');
   const lock = EDITABLE[name];
   const pk = m.pk.length === 1 ? m.pk[0] : null;
@@ -187,6 +188,9 @@ router.post('/dev/db/query', h(async (req, res) => {
   const sql = str(req.body.sql, 'Query', { required: true, max: 8000 }).trim().replace(/;\s*$/, '');
   if (!/^(select|with|table|values)\b/i.test(sql)) throw bad('Only read queries (SELECT or WITH) can run here. Use the table editor or Commands to change data.');
   if (sql.includes(';')) throw bad('Run one query at a time');
+  // set_config() could switch back to the app's own database role, and the *_to_xml family runs hidden queries inside a query.
+  // U&"..." spells names with codes. Without these the query can't leave the read-only role.
+  if (/set_config|(query|cursor|table|schema|database)_to_xml|ts_stat|ts_rewrite|dblink|crosstab|connectby|u&\s*["']/i.test(sql)) throw bad('That function is not allowed in the query box');
   const started = Date.now();
   let r;
   try {
@@ -194,7 +198,9 @@ router.post('/dev/db/query', h(async (req, res) => {
       await c.query('SET TRANSACTION READ ONLY');
       await c.query(`SET LOCAL statement_timeout = '8s'`);
       await c.query('SET LOCAL ROLE marvel_console');
-      return c.query({ text: `SELECT * FROM (\n${sql}\n) AS q LIMIT 501`, queryMode: 'extended' });
+      const out = await c.query({ text: `SELECT * FROM (\n${sql}\n) AS q LIMIT 501`, queryMode: 'extended' });
+      if ((await c.one('SELECT current_user::text AS u')).u !== 'marvel_console') throw new Error('The query left the read-only role, so its result was thrown away');
+      return out;
     });
   } catch (e) {
     if (/role "marvel_console" does not exist|permission denied to set role/.test(e.message)) throw bad('The query box is set up on the next deploy (or run Commands → Update database structure).');

@@ -16,6 +16,8 @@ const JWT_OPTS = { algorithms: ['HS256'], issuer: 'marvel-sms', audience: 'marve
 const SESSION_IDLE_MIN = Math.max(5, Number(process.env.SESSION_IDLE_MIN) || 20);
 const MAX_AGE_MS = SESSION_IDLE_MIN * 60_000;
 const RENEW_AFTER_S = 120;
+// However much it is used, a sign-in ends after this long, so a stolen session can't be kept alive for ever.
+const SESSION_MAX_S = 12 * 3600;
 
 const ROLES = ['developer', 'ceo', 'admin', 'receptionist', 'instructor', 'student'];
 const STAFF = ['ceo', 'admin', 'receptionist', 'instructor'];
@@ -85,8 +87,9 @@ const MANAGEABLE = {
   admin: ['receptionist', 'instructor'],
 };
 
-function issue(res, user) {
-  const token = jwt.sign({ uid: user.id, tv: user.token_version }, SECRET,
+/** since: when the person really signed in (seconds); renewals carry it over. */
+function issue(res, user, since = Math.floor(Date.now() / 1000)) {
+  const token = jwt.sign({ uid: user.id, tv: user.token_version, since }, SECRET,
     { expiresIn: SESSION_IDLE_MIN * 60, algorithm: 'HS256', issuer: JWT_OPTS.issuer, audience: JWT_OPTS.audience });
   res.cookie(COOKIE, token, {
     httpOnly: true,
@@ -113,6 +116,8 @@ async function loadUser(req, res, next) {
   try {
     // maxAge also ends the week-long sessions issued before automatic sign-out existed.
     const p = jwt.verify(token, SECRET, { ...JWT_OPTS, maxAge: SESSION_IDLE_MIN * 60 });
+    const since = p.since ?? p.iat;
+    if (Date.now() / 1000 - since > SESSION_MAX_S) return next();
     const u = await db.one(
       `SELECT id, username, role, full_name, phone, email, status, must_change_password, token_version, created_at, can_share_enrol, can_give_discount, can_edit_plan, is_test,
               ${AVATAR_SQL('users')}
@@ -122,7 +127,7 @@ async function loadUser(req, res, next) {
     if (u && u.status === 'active' && u.token_version === p.tv) {
       req.user = u;
       // Renew while a person is using the app (the app sends X-Active: 0 for its own background checks).
-      if (Date.now() / 1000 - p.iat > RENEW_AFTER_S && req.get('X-Active') !== '0' && !req.path.startsWith('/auth/log')) issue(res, u);
+      if (Date.now() / 1000 - p.iat > RENEW_AFTER_S && req.get('X-Active') !== '0' && !req.path.startsWith('/auth/log')) issue(res, u, since);
       const now = Date.now();
       if ((seenCache.get(u.id) || 0) < now - 5 * 60_000) {
         seenCache.set(u.id, now);

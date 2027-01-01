@@ -170,6 +170,10 @@ async function conflicts(c, { instructor_id, vehicle_id, local, duration_min }, 
   if (r.veh > 0) throw bad(`That vehicle is already booked at ${local.replace('T', ' ')}`);
 }
 
+async function assertInstructor(c, uid) {
+  if (!(await c.one(`SELECT 1 FROM users WHERE id=$1 AND role='instructor'`, [uid]))) throw bad('Selected instructor is not an instructor');
+}
+
 function addWeeks(local, n) {
   const d = new Date(local + ':00Z');
   d.setUTCDate(d.getUTCDate() + 7 * n);
@@ -192,6 +196,7 @@ router.post('/sessions', requirePerm('sessions.schedule'), h(async (req, res) =>
     if (st.status !== 'active') throw bad('Student account is suspended');
     const instructor_id = num(req.body.instructor_id, 'Instructor', { int: true, min: 1 }) || st.instructor_id;
     if (!instructor_id) throw bad('Assign an instructor first');
+    await assertInstructor(c, instructor_id);
     // Lesson numbers: the chosen one (or the next free one) first, then the next free ones for repeats.
     let nos = [];
     if (choice === 'auto') nos = await nextPlanNos(c, student_id, repeat, plan.length);
@@ -229,6 +234,7 @@ router.put('/sessions/:id', requirePerm('sessions.schedule'), h(async (req, res)
       await c.query(`UPDATE training_sessions SET plan_no=$2, plan_title=$3 WHERE id=$1`, [sid, no, no ? plan[no - 1].title : null]);
     }
     const instructor_id = num(req.body.instructor_id, 'Instructor', { int: true, min: 1 }) || t.instructor_id;
+    if (instructor_id !== t.instructor_id) await assertInstructor(c, instructor_id);
     const vehicle_id = num(req.body.vehicle_id, 'Vehicle', { int: true, min: 1 });
     await conflicts(c, { instructor_id, vehicle_id, local, duration_min }, sid);
     await c.query(`UPDATE training_sessions SET scheduled_at=$2::timestamp AT TIME ZONE '${db.TZ}', duration_min=$3, instructor_id=$4, vehicle_id=$5, topic=$6 WHERE id=$1`,

@@ -207,7 +207,7 @@ async function bankFeed(ctx) {
       { label: 'From', render: (a) => html`<span class="row" style="gap:4px">${icon((BF_SRC[a.source] || BF_SRC.manual)[0], 'sm')} ${(BF_SRC[a.source] || BF_SRC.manual)[1]}</span>` },
       { label: 'Result', render: (a) => html`<div style="text-align:right">${a.status === 'matched' ? html`<span class="badge ok">${a.receipt_no || 'Confirmed'}</span><div class="tiny muted">${a.student_name || ''}</div>`
           : a.status === 'unmatched' ? html`<span class="badge warn">Needs a student</span>${a.student_name ? html`<div class="tiny muted">Suggested: ${a.student_name}</div>` : ''}`
-          : html`${badge(a.status === 'rejected' ? 'rejected' : '', cap(a.status))}`}${a.note && a.status !== 'unmatched' ? html`<div class="tiny muted" style="max-width:220px;margin-left:auto">${a.note}</div>` : ''}</div>` },
+          : html`${badge(a.status === 'rejected' ? 'rejected' : '', cap(a.status))}`}${a.note ? html`<div class="tiny muted" style="max-width:220px;margin-left:auto">${a.note}</div>` : ''}</div>` },
       { label: '', render: (a) => (a.status === 'unmatched' && can('payments.confirm') ? html`<div class="row" style="gap:6px;justify-content:flex-end"><button class="btn xs primary" data-act="assign" data-id="${a.id}">Assign</button><button class="btn xs ghost" data-act="ignore" data-id="${a.id}">Ignore</button></div>` : html`<button class="btn xs ghost" data-act="raw" data-id="${a.id}">View</button>`) },
     ], rows, { emptyMsg: st === 'unmatched' ? 'All caught up' : 'No alerts here', emptyText: st === 'unmatched' ? 'Every credit that arrived has been matched to a student.' : '' })}</div>`);
 

@@ -32,4 +32,8 @@ const ipKey = (req) => ipKeyGenerator(req.ip || '');
 /** Signed-in users are counted per person: many phones on Nigerian mobile networks share one public address. */
 const userOrIpKey = (req) => (req.user ? 'u' + req.user.id : 'ip:' + ipKey(req));
 
-module.exports = { rateLimit, store, usePg, ipKey, userOrIpKey };
+/** Wrong "current password" answers: a borrowed, signed-in phone must not allow endless guessing. Correct ones don't count. */
+const passwordCheckLimiter = rateLimit({ windowMs: 15 * 60_000, limit: 10, skipSuccessfulRequests: true, standardHeaders: true, legacyHeaders: false, store: store('pwcheck'), keyGenerator: userOrIpKey,
+  message: { error: 'Too many wrong passwords. Try again in 15 minutes.' } });
+
+module.exports = { passwordCheckLimiter, rateLimit, store, usePg, ipKey, userOrIpKey };

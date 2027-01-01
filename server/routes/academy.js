@@ -154,6 +154,7 @@ router.post('/cbt/exams/:id/start', h(async (req, res) => {
   const eid = id(req.params.id);
   await sweepExpired(req.user.id);
   const out = await db.tx(async (c) => {
+    await c.query('SELECT pg_advisory_xact_lock($1, $2)', [eid, req.user.id]); // starting twice at once must not give two attempts
     const e = await c.one(`SELECT * FROM cbt_exams WHERE id=$1 AND active`, [eid]);
     if (!e) throw notFound('Exam');
     const open = await c.one(`SELECT id FROM cbt_attempts WHERE exam_id=$1 AND student_id=$2 AND submitted_at IS NULL`, [eid, req.user.id]);
@@ -291,10 +292,14 @@ router.put('/certificates/:id', requirePerm('certificates.manage'), h(async (req
 router.post('/certificates/:id/approve', requirePerm('certificates.approve'), h(async (req, res) => {
   const cid = id(req.params.id);
   await db.tx(async (c) => {
-    const cur = await c.one(`SELECT status, compiled_by FROM certificates WHERE id=$1 FOR UPDATE`, [cid]);
+    const cur = await c.one(`SELECT status, compiled_by, student_id FROM certificates WHERE id=$1 FOR UPDATE`, [cid]);
     if (!cur) throw notFound('Certificate');
     if (cur.status !== 'pending') throw bad('This certificate has already been approved');
     if (cur.compiled_by === req.user.id && req.user.role !== 'ceo') throw forbidden('You compiled this certificate, so another staff member must approve it');
+    // A payment may have been cancelled, or a lesson disputed, since the certificate was prepared. Only the CEO may approve it anyway.
+    const [st] = await studentSummaries('u.id = $1', [cur.student_id]);
+    const el = st ? eligibility(st) : { eligible: false, reasons: ['Student account not found'] };
+    if (!el.eligible && req.user.role !== 'ceo') throw bad(`This certificate can't be approved now: ${el.reasons.join(', ')}. Only the CEO can approve it anyway.`);
     const r = await c.one(`UPDATE certificates SET status='approved', approved_by=$2, approved_at=now() WHERE id=$1 RETURNING *`, [cid, req.user.id]);
     await c.query(`UPDATE student_profiles SET training_status='certified' WHERE user_id=$1`, [r.student_id]);
     await audit.log(req, 'certificate.approved', 'certificate', cid, { certificate_no: r.certificate_no, name: r.name_on_certificate }, c);

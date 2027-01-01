@@ -2,7 +2,7 @@ const router = require('express').Router();
 const bcrypt = require('bcryptjs');
 const crypto = require('crypto');
 const mail = require('../mail');
-const { rateLimit, store, ipKey } = require('../ratelimit');
+const { rateLimit, store, ipKey, passwordCheckLimiter } = require('../ratelimit');
 const db = require('../db');
 const audit = require('../audit');
 const { issue, clear, permsFor, ROLE_LABEL } = require('../auth');
@@ -51,26 +51,27 @@ router.post('/login', loginLimiter, h(async (req, res) => {
     if (!app) await bcrypt.compare(password, DUMMY_HASH);
     return fail('unknown_user');
   }
-  if (u.locked_until && new Date(u.locked_until) > new Date()) {
+  // The attempt is counted before the password is checked, in one step, so many guesses sent at the same moment can't slip past the lock.
+  const t = await db.one(
+    `UPDATE users SET failed_logins = CASE WHEN locked_until IS NOT NULL THEN 1 ELSE failed_logins + 1 END,
+                      locked_until = CASE WHEN locked_until IS NULL AND failed_logins + 1 >= 5 THEN now() + interval '15 minutes' END
+      WHERE id = $1 AND (locked_until IS NULL OR locked_until <= now()) RETURNING failed_logins AS n`, [u.id]);
+  if (!t) {
     return fail('locked', 'Account temporarily locked after failed attempts. Try again later or contact the office.');
   }
   if (!(await bcrypt.compare(password, u.password_hash))) {
-    const n = u.failed_logins + 1;
-    await db.query(
-      `UPDATE users SET failed_logins = $2, locked_until = CASE WHEN $3::boolean THEN now() + interval '15 minutes' END WHERE id = $1`,
-      [u.id, n >= 5 ? 0 : n, n >= 5]
-    );
-    if (n >= 5) {
+    if (t.n >= 5) {
       await notify({ role: 'ceo' }, { title: 'Account locked', body: `${u.full_name} (@${u.username}, ${u.role}) was locked after 5 wrong passwords from ${ip}.`, kind: 'alert', link: '#/oversight' }).catch(() => {});
       return fail('locked_now', 'Too many wrong passwords. This account is locked for 15 minutes — the CEO has been alerted.');
     }
     return fail('bad_password');
   }
+  await db.query('UPDATE users SET failed_logins = 0, locked_until = NULL WHERE id = $1', [u.id]);
   if (u.status !== 'active') return fail('suspended', 'This account is suspended. Contact the school office.');
   const s = await getSettings();
   if (s.maintenance?.on && u.role !== 'developer') return fail('maintenance', s.maintenance.message);
 
-  await db.query('UPDATE users SET failed_logins = 0, locked_until = NULL, last_login_at = now(), last_seen_at = now() WHERE id = $1', [u.id]);
+  await db.query('UPDATE users SET last_login_at = now(), last_seen_at = now() WHERE id = $1', [u.id]);
   await db.query('INSERT INTO login_events (user_id, username, success, ip, user_agent) VALUES ($1,$2,true,$3,$4)', [u.id, u.username, ip, ua]);
   await db.query(
     `INSERT INTO daily_activity (user_id, day) VALUES ($1, (now() AT TIME ZONE $2)::date)
@@ -111,7 +112,7 @@ router.get('/me', h(async (req, res) => {
   });
 }));
 
-router.post('/change-password', h(async (req, res) => {
+router.post('/change-password', passwordCheckLimiter, h(async (req, res) => {
   if (!req.user) throw new HttpError(401, 'Please sign in');
   const current = str(req.body.current, 'Current password', { required: true, max: 200 });
   const next = str(req.body.next, 'New password', { required: true, max: 200 });

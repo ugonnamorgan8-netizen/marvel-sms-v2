@@ -80,6 +80,11 @@ api.use((req, res, next) => {
   }
   next();
 });
+// A request with no (or an odd) body is an empty form, not a crash. The bank feed reads its own text bodies.
+api.use((req, _res, next) => {
+  if (req.path !== '/bank-feed/ingest' && (req.body === null || typeof req.body !== 'object')) req.body = {};
+  next();
+});
 api.use(push.afterResponse); // push new notifications to phones after each response
 const pdfkit = require('./pdfkit');
 api.use((req, _res, next) => (pdfkit.PDF_PATH.test(req.path) ? pdfkit.load().then(() => next(), next) : next())); // PDF library, only where needed
@@ -186,6 +191,9 @@ app.use((err, req, res, _next) => {
   if (err.code === '23505') (status = 409), (message = 'That record already exists');
   if (err.code === 'P0001') status = 400; // raised by our database guard triggers
   if (err.code === '22003' || err.code === '22P02') (status = 400), (message = 'Invalid value in the request'); // number out of range / malformed
+  // Malformed text, impossible dates, and references to records that don't exist are the sender's mistake, not a server failure.
+  if (['22021', '22P05', '22007', '22008', '23514'].includes(err.code)) (status = 400), (message = 'Invalid value in the request');
+  if (err.code === '23503') (status = 400), (message = 'Something you selected no longer exists. Refresh and try again.');
   if (status >= 500) {
     console.error(`[${req.method} ${req.originalUrl}]`, err);
     db.query('INSERT INTO error_log (method, path, message, stack, user_id) VALUES ($1,$2,$3,$4,$5)',
