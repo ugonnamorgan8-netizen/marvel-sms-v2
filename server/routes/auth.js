@@ -5,7 +5,7 @@ const mail = require('../mail');
 const { rateLimit, store, ipKey, passwordCheckLimiter } = require('../ratelimit');
 const db = require('../db');
 const audit = require('../audit');
-const { startSession, endSession, clear, permsFor, ROLE_LABEL } = require('../auth');
+const { startSession, endSession, clear, permsFor, mayConfirm, ROLE_LABEL } = require('../auth');
 const { getSettings, notify } = require('../services');
 const { h, str, bad, HttpError, ipOf, phone: phoneOk, email: emailOk } = require('../util');
 
@@ -106,7 +106,7 @@ router.get('/me', h(async (req, res) => {
   res.json({
     user: { id: u.id, username: u.username, role: u.role, role_label: ROLE_LABEL[u.role], full_name: u.full_name,
       phone: u.phone, email: u.email, avatar: u.avatar, must_change_password: u.must_change_password, is_test: !!u.is_test, can_edit_plan: !!u.can_edit_plan, student },
-    perms: [...permsFor(u.role), ...(require('./extenrol').canShare(u) ? ['enrol.share'] : []), ...(require('../discounts').canDiscount(u) ? ['discount.give'] : [])],
+    perms: [...permsFor(u.role), ...(require('./extenrol').canShare(u) ? ['enrol.share'] : []), ...(require('../discounts').canDiscount(u) ? ['discount.give'] : []), ...(mayConfirm(u) ? ['payments.confirm'] : [])],
     bank: s.bank,
     auto_confirm: !!s.bank_feed?.enabled,
     ...pub,

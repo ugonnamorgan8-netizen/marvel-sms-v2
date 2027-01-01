@@ -4,7 +4,7 @@ const { rateLimit, store } = require('../ratelimit');
 const db = require('../db');
 const audit = require('../audit');
 const pdf = require('../pdf');
-const { requirePerm, can } = require('../auth');
+const { requirePerm, can, CONFIRM_ROLES } = require('../auth');
 const { getSettings, notify } = require('../services');
 const { assertStudentAccess } = require('./people');
 const { h, str, num, money, oneOf, date, id, bad, forbidden, notFound } = require('../util');
@@ -88,6 +88,30 @@ router.put('/discount-access/:id', h(async (req, res) => {
     : { title: 'Discount permission removed', body: 'The CEO has removed your permission to give discounts.', kind: 'info' });
   res.json({ ok: true });
 }));
+
+/** Who may confirm payments: the CEO always; others only while the CEO has them switched on. */
+router.get('/confirm-access', h(async (req, res) => {
+  if (req.user.role !== 'ceo') throw forbidden('Only the CEO can do that');
+  res.json(await db.many(`SELECT id, full_name, username, role, can_confirm_payments FROM users WHERE role = ANY($1) AND status='active' AND NOT is_test ORDER BY array_position($1, role), full_name`, [CONFIRM_ROLES]));
+}));
+router.put('/confirm-access/:id', h(async (req, res) => {
+  if (req.user.role !== 'ceo') throw forbidden('Only the CEO can do that');
+  const uid = id(req.params.id);
+  const allowed = req.body.allowed === true;
+  const u = await db.one(`UPDATE users SET can_confirm_payments=$2 WHERE id=$1 AND role = ANY($3) AND status='active' RETURNING id`, [uid, allowed, CONFIRM_ROLES]);
+  if (!u) throw notFound('Staff member');
+  await audit.log(req, allowed ? 'confirm_access.granted' : 'confirm_access.removed', 'user', uid, {});
+  await notify({ user: uid }, allowed
+    ? { title: 'You can now confirm payments', body: 'The CEO has chosen you to confirm payments. Always check that the money is in the school bank account first. You can\'t confirm payments you recorded yourself.', kind: 'info', link: '#/payments?status=pending' }
+    : { title: 'Payment confirmation removed', body: 'The CEO has removed your permission to confirm payments. You can still record them.', kind: 'info' });
+  res.json({ ok: true });
+}));
+/** Tells the people who can act on a waiting payment: the CEO and anyone the CEO has chosen. */
+async function notifyConfirmers(msg, c) {
+  await notify({ role: 'ceo' }, msg, c);
+  const chosen = await c.many(`SELECT id FROM users WHERE can_confirm_payments AND role = ANY($1) AND status='active' AND NOT is_test AND id <> $2`, [CONFIRM_ROLES, msg.by || 0]);
+  for (const u of chosen) await notify({ user: u.id }, msg, c);
+}
 
 router.post('/charges', requirePerm('charges.manage'), h(async (req, res) => {
   const student_id = id(req.body.student_id, 'Student');
@@ -283,7 +307,7 @@ router.post('/payments/submit', h(async (req, res) => {
       [p.student_id, p.amount, p.method, p.paid_on, p.payer_name, p.bank_reference, p.purpose, p.proof_id, flags, type]);
     await audit.log(req, 'payment.submitted', 'payment', r.id, { amount: p.amount, flags }, c);
     if (!(feedOn && p.method === 'transfer')) {
-      await notify({ roles: ['receptionist', 'admin', 'ceo'] }, { title: 'Payment to verify', body: `${req.user.full_name} reported a ${ngn(p.amount)} payment. Check the bank account and confirm.`, kind: 'payment', link: `#/payments?open=${r.id}`, by: req.user.id }, c);
+      await notifyConfirmers({ title: 'Payment to verify', body: `${req.user.full_name} reported a ${ngn(p.amount)} payment. Check the bank account and confirm.`, kind: 'payment', link: `#/payments?open=${r.id}`, by: req.user.id }, c);
     }
     return r;
   });
@@ -319,7 +343,7 @@ router.post('/payments', requirePerm('payments.record'), h(async (req, res) => {
     await audit.log(req, 'payment.recorded', 'payment', r.id, { student_id: p.student_id, amount: p.amount, method: p.method, flags }, c);
     await notify({ user: p.student_id }, { title: 'Payment recorded', body: `The office recorded a ${ngn(p.amount)} ${p.method} payment for you. You'll get a receipt once it is confirmed. If this is wrong, tell the CEO immediately.`, kind: 'payment', link: '#/pay' }, c);
     if (req.user.role !== 'ceo') {
-      await notify({ roles: ['ceo', 'admin'] }, { title: 'Payment awaiting confirmation', body: `${req.user.full_name} recorded ${ngn(p.amount)} (${p.method}) for ${st.full_name}.`, kind: 'payment', link: `#/payments?open=${r.id}`, by: req.user.id }, c);
+      await notifyConfirmers({ title: 'Payment awaiting confirmation', body: `${req.user.full_name} recorded ${ngn(p.amount)} (${p.method}) for ${st.full_name}.`, kind: 'payment', link: `#/payments?open=${r.id}`, by: req.user.id }, c);
     }
     return r;
   });
@@ -446,7 +470,8 @@ router.post('/payments/reconcile', requirePerm('payments.reconcile'), h(async (r
   res.json({ reconciled: r });
 }));
 
-router.post('/payments/:id/void', requirePerm('payments.confirm'), h(async (req, res) => {
+// The office may still ask for a receipt to be cancelled; only the CEO can actually do it.
+router.post('/payments/:id/void', requirePerm('payments.record'), h(async (req, res) => {
   const pid = id(req.params.id);
   const reason = str(req.body.reason, 'Reason', { required: true, min: 5, max: 300 });
   const p = await db.one(`SELECT p.*, u.full_name FROM payments p JOIN users u ON u.id=p.student_id WHERE p.id=$1`, [pid]);

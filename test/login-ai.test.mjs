@@ -73,6 +73,11 @@ test('signing out kills every copy of the cookie, and only that sign-in', async 
   await laptop('POST', '/auth/logout-all', {}); assert.equal(await on(laptop), false); assert.ok(await on(await k.login('copy1', undefined, 'Another-pass-1')));
   assert.equal((await k.caller()('POST', '/auth/logout', {})).s, 200);
 });
+test('the built-in assistant answers every role, and knows who may confirm payments', async () => {
+  for (const u of ['stua', 'ins', 'rec', 'admin', 'ceo', 'dev']) { const c = await k.login(u); for (const text of ['hello', "I can't confirm a payment", 'how do i pay my fees']) { const r = await c('POST', '/assistant/chat', { text }); assert.equal(r.s, 200, u + ': ' + r.text.slice(0, 200)); } }
+  const { createRequire } = await import('node:module'); process.env.JWT_SECRET ||= 'x'.repeat(30); process.env.DATABASE_URL ||= 'postgres://x:x@localhost:1/x'; const cat = createRequire(import.meta.url)('../server/assistant/catalog.js');
+  const sees = (role, chosen) => /\/payments\/:id\/confirm/.test(cat.forUser({ role, can_confirm_payments: chosen })); assert.deepEqual([sees('ceo'), sees('admin', false), sees('receptionist', true), sees('instructor', true), sees('student', true)], [true, false, true, false, false]);
+});
 test('assistant: tapping "Do it" twice at once does it once', async () => {
   const c = await k.login('rec', kAI.base); await k.student('ai1'); const sid = k.ids.ai1; next = { name: 'do_action', input: { method: 'POST', path: '/charges', body_json: JSON.stringify({ student_id: sid, kind: 'other', description: 'AI charge', amount: 500 }), summary: 'Add a charge' } };
   const r = await c('POST', '/assistant/chat', { text: 'add it' }); assert.equal(r.d.state, 'waiting'); const cnt = async () => Number((await k.q(`SELECT count(*) n FROM charges WHERE description='AI charge'`))[0].n); assert.equal(await cnt(), 0, 'nothing happens before the tap');

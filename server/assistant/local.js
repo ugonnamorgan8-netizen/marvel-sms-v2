@@ -150,7 +150,7 @@ const list = (rows, n = 6) => rows.slice(0, n).map((r) => `- ${r}`).join('\n') +
 
 // ───────────────────────── What it can do ─────────────────────────
 // The person's permissions, including the ones the CEO switches on per person (enrolment links, discounts).
-const permsOf = (u) => [...permsFor(u.role), ...(require('../routes/extenrol').canShare(u) ? ['enrol.share'] : []), ...(require('../discounts').canDiscount(u) ? ['discount.give'] : [])];
+const permsOf = (u) => [...permsFor(u.role), ...(require('../routes/extenrol').canShare(u) ? ['enrol.share'] : []), ...(require('../discounts').canDiscount(u) ? ['discount.give'] : []), ...(require('../auth').mayConfirm(u) ? ['payments.confirm'] : [])];
 const can = (u, p) => permsOf(u).includes(p);
 const staff = (u) => u.role !== 'student';
 const isRole = (...r) => (u) => r.includes(u.role);

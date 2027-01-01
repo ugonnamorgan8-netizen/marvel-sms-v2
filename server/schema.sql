@@ -803,3 +803,6 @@ CREATE TABLE IF NOT EXISTS sign_ins (
 );
 CREATE INDEX IF NOT EXISTS sign_ins_user_idx ON sign_ins (user_id);
 CREATE INDEX IF NOT EXISTS sign_ins_created_idx ON sign_ins (created_at);
+
+-- v3.30: only the CEO confirms payments, plus any admin or receptionist the CEO chooses (Staff page).
+ALTER TABLE users ADD COLUMN IF NOT EXISTS can_confirm_payments boolean NOT NULL DEFAULT false;

@@ -40,6 +40,7 @@ const NO_WRITE = [
   [/^\/uploads|^\/payments\/submit$|^\/students\/me\/passport$|^\/cbt\/questions\/parse-pdf$|^\/bank-feed\/import$|^\/certificates\/templates$/, 'This needs a file, so it has to be done on the page.'],
   [/^\/cbt\/(exams\/\d+\/start|attempts\/)/, 'Exams must be taken by the student on the CBT page.'],
   [/^\/public\//, 'Not available.'],
+  [/^\/confirm-access\//, 'The CEO chooses who can confirm payments on the Staff page itself.'],
   [/\/reset-password$|^\/students$|^\/staff$|^\/bank-feed-setup$/, 'This creates a password or key that is shown only once, so it has to be done on the page itself.'],
 ];
 /** The path as the server will read it: routes ignore capitals and a last slash, and %61 is just "a". */

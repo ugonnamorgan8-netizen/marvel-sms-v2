@@ -306,6 +306,7 @@ function ceo(ctx, d) {
     ${certBanner(n.pending_certs)}
     ${needs('oversight', 'shield', [['flags', 'flagged payment'], ['disputes', 'disputed lesson']])}
     ${needs('approvals', 'check2', [['approvals', 'approval']])}
+    ${n.pending_payments ? html`<a class="callout warn" href="#/payments?status=pending" style="text-decoration:none">${icon('wallet')}<div class="grow"><b>${n.pending_payments} payment${n.pending_payments === 1 ? '' : 's'} waiting to be confirmed.</b> Check the bank, then confirm.</div>${icon('chevron')}</a>` : ''}
     <div class="grid md-g2">
       <div class="stat hero"><span class="ico">${icon('wallet', 'sm')}</span><div class="lbl">Revenue this month</div><div class="val" style="font-size:30px">${naira(n.revenue_month)}</div>
         <div class="rev-last"><span>Last month</span><b>${naira(money.revenue_last_month)}</b>${change == null ? '' : html`<em>${change >= 0 ? '▲' : '▼'} ${Math.abs(change)}%</em>`}

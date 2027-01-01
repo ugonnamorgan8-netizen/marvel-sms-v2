@@ -45,7 +45,7 @@ const PERMS = {
   'sessions.teach':       ['instructor'],
   'payments.view':        ['ceo', 'admin', 'receptionist'],
   'payments.record':      ['ceo', 'admin', 'receptionist'],
-  'payments.confirm':     ['ceo', 'admin', 'receptionist'],
+  'payments.confirm':     ['ceo'], // and staff the CEO chooses: see mayConfirm
   'payments.reconcile':   ['ceo'],
   'bankfeed.import':      ['ceo', 'admin'],
   'bankfeed.setup':       ['ceo'],
@@ -79,7 +79,10 @@ const PERMS = {
 /** Test accounts are hidden from everyone except the developer and other test accounts. */
 const seesTest = (user) => !!user && (user.role === 'developer' || !!user.is_test);
 const permsFor = (role) => Object.keys(PERMS).filter((p) => PERMS[p].includes(role));
-const can = (user, perm) => !!user && (PERMS[perm] || []).includes(user.role);
+/** Admins and receptionists confirm payments only while the CEO has switched it on for them (users.can_confirm_payments). */
+const CONFIRM_ROLES = ['admin', 'receptionist'];
+const mayConfirm = (u) => !!u && u.can_confirm_payments === true && CONFIRM_ROLES.includes(u.role);
+const can = (user, perm) => !!user && ((PERMS[perm] || []).includes(user.role) || (perm === 'payments.confirm' && mayConfirm(user)));
 
 /** Which roles each role may create/manage. */
 const MANAGEABLE = {
@@ -136,7 +139,7 @@ async function loadUser(req, res, next) {
     if (!p.sid) return next(); // from before sessions were recorded: sign in again
     if (Date.now() / 1000 - since > SESSION_MAX_S) return next();
     const u = await db.one(
-      `SELECT id, username, role, full_name, phone, email, status, must_change_password, token_version, created_at, can_share_enrol, can_give_discount, can_edit_plan, is_test,
+      `SELECT id, username, role, full_name, phone, email, status, must_change_password, token_version, created_at, can_share_enrol, can_give_discount, can_confirm_payments, can_edit_plan, is_test,
               ${AVATAR_SQL('users')}
          FROM users WHERE id = $1 AND EXISTS (SELECT 1 FROM sign_ins s WHERE s.id = $2 AND s.user_id = users.id AND s.ended_at IS NULL)`,
       [p.uid, p.sid]
@@ -177,6 +180,6 @@ const requireRole = (...roles) => (req, _res, next) =>
   req.user && roles.includes(req.user.role) ? next() : next(forbidden());
 
 module.exports = {
-  ROLES, STAFF, ROLE_LABEL, PERMS, MANAGEABLE, permsFor, can,
+  ROLES, STAFF, ROLE_LABEL, PERMS, MANAGEABLE, permsFor, can, mayConfirm, CONFIRM_ROLES,
   startSession, endSession, clear, loadUser, requireAuth, requirePerm, requireRole, AVATAR_SQL, seesTest,
 };

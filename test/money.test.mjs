@@ -8,6 +8,7 @@ before(async () => {
   await k.q(`INSERT INTO settings (key,value) VALUES ('bank_feed',$1) ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value`, [JSON.stringify({ enabled: true, auto_confirm: true, token_hash: crypto.createHash('sha256').update(TOKEN).digest('hex'), allowed_senders: [] })]);
   [a, rec, rec2, admin, ceo] = await Promise.all(['stua', 'rec', 'rec2', 'admin', 'ceo'].map((u) => k.login(u)));
   await new Promise((r) => setTimeout(r, 1000));
+  for (const u of ['rec', 'rec2', 'admin']) await k.q('UPDATE users SET can_confirm_payments=true WHERE username=$1', [u]); // most tests below need staff the CEO has chosen
 });
 after(() => k?.stop());
 const balance = async (id) => Number((await k.q('SELECT balance FROM student_balances WHERE student_id=$1', [id]))[0].balance);
@@ -117,6 +118,26 @@ test('many payments recorded and confirmed at the same moment do not jam the ser
   const made = await Promise.all(s.map((x) => rec('POST', '/payments', { student_id: x.id, amount: 1000, method: 'transfer', paid_on: '2027-01-01', payer_name: 'Busy' }))); assert.deepEqual([...new Set(made.map((r) => r.s))], [201]);
   const done = await Promise.all(made.map((r) => ceo('POST', `/payments/${r.d.id}/confirm`, {}))); assert.deepEqual([...new Set(done.map((r) => r.s))], [200]); assert.ok(Date.now() - t < 8000, 'took ' + (Date.now() - t) + ' ms');
   assert.equal(new Set(done.map((r) => r.d.receipt_no)).size, 12); for (const x of s) assert.equal(await balance(x.id), Number(k.course.fee) - 1000);
+});
+test('only the CEO confirms payments, until the CEO chooses someone; nobody can choose themselves', async () => {
+  for (const [u, r] of [['cf1', 'receptionist'], ['cf2', 'admin'], ['cf3', 'instructor']]) await k.add(u, r); const [c1, c2, c3, dev, stu] = await Promise.all(['cf1', 'cf2', 'cf3', 'dev', 'stua'].map((u) => k.login(u)));
+  const s = await k.student('cfs'); const pay = async (by = rec2, amount = 1000) => (await by('POST', '/payments', { student_id: s.id, amount, method: 'transfer', paid_on: '2027-01-01' })).d.id; const conf = async (c, id) => (await c('POST', `/payments/${id}/confirm`, {})).s; const on = (id, allowed, c = ceo) => c('PUT', `/confirm-access/${id}`, { allowed });
+  const p = await pay(); const al = (await alert(sms('1,234.00', 'no id given'))).d.id; const b0 = await balance(s.id);
+  const nobody = async () => { for (const c of [c1, c2, c3, dev, stu]) { assert.equal(await conf(c, p), 403); assert.equal((await c('POST', `/payments/${p}/reject`, { reason: 'not received' })).s, 403); assert.equal((await c('POST', `/bank-feed/${al}/assign`, { student_id: s.id })).s, 403); assert.equal((await c('POST', `/bank-feed/${al}/ignore`, { reason: 'not ours' })).s, 403); } assert.equal(await balance(s.id), b0); };
+  await nobody();
+  // Trying to choose themselves or each other, in every way a request can be dressed up.
+  for (const c of [c1, c2, c3, dev, stu]) { assert.equal((await c('GET', '/confirm-access')).s, 403); for (const id of [k.ids.cf1, k.ids.cf2]) { assert.equal((await on(id, true, c)).s, 403); await c('PUT', '/auth/profile', { phone: '08031234567', can_confirm_payments: true }); await c('PUT', '/staff/' + id, { full_name: 'Fake cf', role: id === k.ids.cf1 ? 'receptionist' : 'admin', can_confirm_payments: true }); } }
+  assert.equal((await k.q("SELECT count(*)::int n FROM users WHERE username LIKE 'cf%' AND can_confirm_payments"))[0].n, 0); await nobody();
+  for (const bad of ['true', 1, null, {}]) await on(k.ids.cf1, bad); assert.equal(await conf(c1, p), 403); for (const x of ['cf3', 'stua', 'dev']) assert.equal((await on(k.ids[x], true)).s, 404, x);
+  // Chosen: works at once without signing in again, but the other limits stay.
+  assert.equal((await on(k.ids.cf1, true)).s, 200); assert.ok((await c1('GET', '/auth/me')).d.perms.includes('payments.confirm')); assert.ok(!(await c2('GET', '/auth/me')).d.perms.includes('payments.confirm')); assert.equal(await conf(c2, p), 403);
+  const before = (await k.q('SELECT count(*)::int n FROM notifications WHERE target_user_id=$1', [k.ids.cf1]))[0].n; const p2 = await pay(); assert.equal((await k.q('SELECT count(*)::int n FROM notifications WHERE target_user_id=$1', [k.ids.cf1]))[0].n, before + 1, 'the chosen person is told');
+  assert.equal(await conf(c1, p), 200); assert.equal(await balance(s.id), b0 - 1000); assert.equal(await conf(c1, await pay(c1)), 403, 'own payment'); assert.equal(await conf(c1, await pay(rec2, 200001)), 403, 'above the limit');
+  // Asking to cancel a receipt still only sends a request.
+  assert.equal((await c2('POST', `/payments/${p}/void`, { reason: 'typed twice' })).d.pending, true); assert.equal(await balance(s.id), b0 - 1000); assert.equal((await c3('POST', `/payments/${p}/void`, { reason: 'typed twice' })).s, 403);
+  // Taken away: stops at once. A changed role loses it for good.
+  await on(k.ids.cf1, false); assert.equal(await conf(c1, p2), 403); await on(k.ids.cf1, true); await ceo('PUT', '/staff/' + k.ids.cf1, { full_name: 'Fake cf1', role: 'instructor' }); await ceo('PUT', '/staff/' + k.ids.cf1, { full_name: 'Fake cf1', role: 'receptionist' }); assert.equal(await conf(await k.login('cf1'), p2), 403);
+  assert.equal(await conf(ceo, p2), 200); assert.deepEqual((await k.q("SELECT action FROM audit_log WHERE action LIKE 'confirm_access%' AND entity_id=$1 ORDER BY id DESC LIMIT 2", [String(k.ids.cf1)])).map((r) => r.action), ['confirm_access.granted', 'confirm_access.removed']);
 });
 test('nothing above asked for a second database connection while holding one', () => {
   assert.deepEqual([...new Set(k.log.join('').split('\n').filter((l) => l.startsWith('SECOND CONNECTION')))], []);

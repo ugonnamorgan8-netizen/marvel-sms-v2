@@ -4,7 +4,7 @@
 //
 // Each entry: id, label (shown on buttons), q (ways people ask), who (optional: which accounts it is for),
 // a (the answer: text, or a function that returns { text, open, choices }), open (optional page to open).
-const { permsFor } = require('../auth');
+const { can } = require('../auth');
 
 const TZ = 'Africa/Lagos';
 const naira = (n) => '₦' + Math.round(Number(n) || 0).toLocaleString('en-NG');
@@ -12,7 +12,6 @@ const plural = (n, w, many = w + 's') => `${n} ${n === 1 ? w : many}`;
 const role = (...r) => (u) => r.includes(u.role);
 const staff = (u) => u.role !== 'student';
 const office = role('receptionist', 'admin', 'ceo');
-const can = (u, p) => permsFor(u.role).includes(p);
 const tryGet = async (ctx, p) => { try { return await ctx.get(p); } catch { return null; } };
 
 async function courses(ctx) {
@@ -83,9 +82,9 @@ module.exports = [
 
   // ───────── Staff: payments, charges, approvals ─────────
   { id: 'k_confirm_payment', label: 'How do I confirm a payment?', who: (u) => can(u, 'payments.confirm'), q: ['how do i confirm a payment', 'confirm payment', 'how to confirm a receipt', 'approve a payment', 'verify a payment'],
-    a: { text: "Open **Payments**, open the payment, check it against the bank, then tap **Confirm payment**. A numbered receipt is created and the balance updates.\n- You can't confirm a payment you recorded yourself.\n- Payments above the large-payment limit can only be confirmed by the CEO.", open: '/payments' } },
-  { id: 'k_cant_confirm', label: "I can't confirm a payment", who: (u) => can(u, 'payments.confirm'), q: ['i cant confirm a payment', 'confirm button missing', 'why cant i confirm', 'confirm payment not working', 'the confirm button is not showing'],
-    a: "Either you recorded it yourself (someone else must confirm it), or it's above the large-payment limit (only the CEO can confirm those)." },
+    a: { text: "Open **Payments**, open the payment, check it against the bank, then tap **Confirm payment**. A numbered receipt is created and the balance updates.\n- Only the CEO, and staff the CEO has chosen (**Staff → Who can confirm payments**), can do this.\n- Chosen staff can't confirm a payment they recorded themselves, or one above the large-payment limit.", open: '/payments' } },
+  { id: 'k_cant_confirm', label: "I can't confirm a payment", who: (u) => can(u, 'payments.record'), q: ['i cant confirm a payment', 'confirm button missing', 'why cant i confirm', 'confirm payment not working', 'the confirm button is not showing'],
+    a: "Only the CEO, and staff the CEO has chosen under **Staff → Who can confirm payments**, can confirm. If you were chosen: either you recorded it yourself (someone else must confirm it), or it's above the large-payment limit (only the CEO can confirm those)." },
   { id: 'k_void', label: 'Cancel (void) a payment', who: staff, q: ['void a payment', 'cancel a receipt', 'cancel a payment', 'delete a payment', 'wrong payment recorded', 'remove a payment', 'reverse payment', 'wrong amount'],
     a: (ctx) => ({ text: ctx.user.role === 'ceo' ? 'Open the payment → **Void** with a reason (it is cancelled at once). For a wrong amount on a confirmed receipt use **Correct amount**: the old receipt is voided and a new one issued.' : 'Payments are never deleted. Open the payment → **Void** and give a reason; it goes to the CEO for approval.' }) },
   { id: 'k_flags', label: 'Why is a payment flagged?', who: staff, q: ['why is payment flagged', 'what do the flags mean', 'red flag on payment', 'flagged payment', 'no proof flag', 'what does no proof mean'],

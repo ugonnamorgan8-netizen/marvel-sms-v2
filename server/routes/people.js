@@ -371,6 +371,7 @@ router.put('/staff/:id', requirePerm('staff.manage'), h(async (req, res) => {
   const email = emailOk(req.body.email, 'Email');
   if (uid === req.user.id && (email || null) !== (target.email || null)) throw bad('Change your own email address on My profile, where your password is asked for');
   await db.query(`UPDATE users SET full_name=$2, phone=$3, email=$4, role=$5,
+                    can_confirm_payments = can_confirm_payments AND role = $5, -- a new role starts without it; the CEO decides again
                     token_version = token_version + CASE WHEN role <> $5 THEN 1 ELSE 0 END WHERE id=$1`,
     [uid, full_name, phone, email, role]);
   await audit.log(req, 'staff.updated', 'user', uid, { role: role !== target.role ? { from: target.role, to: role } : undefined, full_name });

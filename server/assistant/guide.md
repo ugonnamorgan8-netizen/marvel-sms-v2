@@ -102,7 +102,7 @@ StudentA learner driver. Sees their own lessons, payments, CBT exams and certifi
 
 InstructorTeaches lessons. Sees their own students and schedule, marks lessons complete, manages CBT questions and clocks in for work.
 
-ReceptionistFront desk. Approves registrations, registers students, schedules lessons, records and confirms payments, records expenses and clocks in.
+ReceptionistFront desk. Approves registrations, registers students, schedules lessons, records payments, records expenses and clocks in.
 
 AdminOffice manager. Everything a receptionist does, plus staff accounts, reports, vehicles, bank feed import, DSSP enrolment and the attendance view.
 
@@ -194,7 +194,9 @@ Mark a lesson complete–✓––––
 
 Confirm or dispute a lesson✓–––––
 
-Record and confirm payments––✓✓✓–
+Record payments––✓✓✓–
+
+Confirm or reject paymentsCEO, and any admin or receptionist the CEO has chosen
 
 Confirm payments above the large-payment limit––––✓–
 
@@ -342,7 +344,7 @@ Shows Payments awaiting confirmation, Today's lessons and the Clock in / Clock o
 
 - Schedule lessons: Lessons → Schedule lesson (see 11.5).
 
-- Record a payment made at the desk, and confirm payments students reported (see 11.6).
+- Record a payment made at the desk. Confirm payments only if the CEO has chosen you (see 11.6).
 
 - Record expenses with receipts (see 11.8).
 
@@ -513,6 +515,8 @@ Ways a payment gets into the app
 - Staff records it: Payments → Record payment. Choose the student, purpose (training or licence), amount, method, date and reference, and attach proof (strongly recommended; payments without proof are flagged).
 
 Confirming
+
+- Only the CEO can confirm or reject payments, unless the CEO switches it on for an admin or receptionist under Staff → Who can confirm payments.
 
 - Open the payment, check it against the bank, then tap Confirm payment.
 
@@ -767,7 +771,7 @@ I can't see the discount box when approving.Only the CEO and staff the CEO has a
 
 A discount was refused.It's more than what's left of the fee. Check the student's charges and enter a smaller amount.
 
-I can't confirm a payment.You recorded it yourself (someone else must confirm it), or it's above the large-payment limit (only the CEO can confirm).
+I can't confirm a payment.Only the CEO and staff the CEO has chosen can. If you were chosen, you recorded it yourself (someone else must confirm it), or it's above the large-payment limit (only the CEO can confirm).
 
 Clock in is refused.Turn on location (GPS) and allow the app to use it. Make sure you're inside or very near the office; stand near a window for a better signal.
 

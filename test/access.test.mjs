@@ -24,7 +24,7 @@ test('every private route refuses a signed-out visitor', async () => {
 });
 test('a student is refused on every staff-only route', async () => {
   const bad = []; for (const r of routes().filter((r) => r.perm && !/reviews\.write/.test(r.perm))) { const x = await a(r.m, fill(r.p), r.m === 'GET' ? undefined : {}); if (x.s !== 403) bad.push(`${r.m} ${r.p} → ${x.s}`); }
-  for (const p of ['/dev/accounts', '/dev/db/tables', '/dev/tools', '/enrol-links', '/enrol-access', '/discount-access', '/lesson-plan-access']) { const x = await a('GET', p); if (x.s !== 403) bad.push(`GET ${p} → ${x.s}`); }
+  for (const p of ['/dev/accounts', '/dev/db/tables', '/dev/tools', '/enrol-links', '/enrol-access', '/discount-access', '/confirm-access', '/lesson-plan-access']) { const x = await a('GET', p); if (x.s !== 403) bad.push(`GET ${p} → ${x.s}`); }
   for (const [m, p] of [['PUT', '/settings/bank'], ['PUT', '/settings/price_list'], ['PUT', '/settings/maintenance'], ['PUT', '/lesson-plan'], ['PUT', '/attendance/settings'], ['POST', `/payments/${R.pay}/correct`]]) { const x = await a(m, p, { on: true, amount: 1, reason: 'attack' }); if (x.s !== 403) bad.push(`${m} ${p} → ${x.s}`); }
   assert.deepEqual(bad, []);
 });

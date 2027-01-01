@@ -3,7 +3,7 @@
 // Each user only sees the routes their role can use.
 const fs = require('fs');
 const path = require('path');
-const { PERMS } = require('../auth');
+const { can } = require('../auth');
 
 const DIR = path.join(__dirname, '..', 'routes');
 const MOUNT = { 'auth.js': '/auth' };
@@ -38,7 +38,7 @@ function parse() {
 }
 
 const allowed = (r, user) => {
-  if (r.perms.length && !r.perms.some((p) => (PERMS[p] || []).includes(user.role))) return false;
+  if (r.perms.length && !r.perms.some((p) => can(user, p))) return false;
   if (r.roles.includes('developer') && user.role !== 'developer') return false;
   if (r.roles.includes('developer_or_ceo') && !['developer', 'ceo'].includes(user.role)) return false;
   if (r.roles.length === 1 && !['developer', 'developer_or_ceo'].includes(r.roles[0]) && r.roles[0] !== user.role) return false;

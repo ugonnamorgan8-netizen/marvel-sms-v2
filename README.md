@@ -100,7 +100,7 @@ The same code also runs as a normal server: `npm start` → `server/index.js`.
 |---|---|
 | **CEO / Supervisor** | Revenue, outstanding fees, bank reconciliation, approvals, the **Oversight** console, staff activity, every report, and business settings (fees, bank account, controls). |
 | **Admin** | Day-to-day operations: students, lessons, payments, CBT, certificate approval, and staff (receptionists and instructors). Can't approve their own sensitive actions. |
-| **Receptionist** | Register students, record and confirm payments, schedule lessons, approve certificates, record expenses, and print the day-close report. Clocks in and out. |
+| **Receptionist** | Register students, record payments (and confirm them if the CEO has chosen them), schedule lessons, approve certificates, record expenses, and print the day-close report. Clocks in and out. |
 | **Instructor (driver)** | Today's lessons, their assigned students with progress, lesson completion notes and ratings, CBT question bank. Clocks in and out. |
 | **Student** | Progress ring and countdown, next lesson, balance, the school bank account with "I've paid" upload, receipts, CBT exams, and certificate status. |
 | **Developer** | System health, Neon storage, error log, sign-in log, maintenance mode, backups, and audit-trail verification. Has **no** financial powers, and all developer actions show up in the CEO's audit trail. |

@@ -102,6 +102,7 @@ export async function paymentDetail(id) {
       ${receiptNote(p)}
       ${p.flags.length ? html`<div class="callout warn">${icon('flag')}<div class="stack tight">${p.flags.map((f) => html`<div><b>${FLAG_LABEL[f] || f}:</b> ${FLAG_HELP[f] || ''}</div>`)}</div></div>` : ''}
       ${mineSubmitted && pending ? html`<div class="callout">${icon('info')}<div>You recorded this payment, so someone else must confirm it (segregation of duties).</div></div>` : ''}
+      ${pending && !mineSubmitted && can('payments.record') && !can('payments.confirm') ? html`<div class="callout">${icon('info')}<div>Waiting for the CEO, or someone the CEO has chosen, to confirm this payment.</div></div>` : ''}
       <div class="kv k3">
         ${[['Student', `${p.student_name} (${p.student_code})`], ['Amount', naira(p.amount, 2)], ['Method', cap(p.method)], ['Paid on', dateF(p.paid_on)], ['Name on transfer', p.payer_name], ['Bank reference', p.bank_reference],
           ['Purpose', p.purpose], ['Submitted', `${p.submitted_via === 'student' ? 'By student' : 'By ' + (p.submitted_by_name || 'staff')} · ${dateTime(p.created_at)}`], [p.status === 'rejected' ? 'Rejected by' : 'Confirmed by', p.confirmed_by_name ? `${p.confirmed_by_name} · ${dateTime(p.confirmed_at)}` : '—']]
@@ -118,7 +119,7 @@ export async function paymentDetail(id) {
     foot: html`<div class="modal-foot" style="flex-wrap:wrap">
       ${p.status === 'confirmed' ? html`<button type="button" class="btn" data-act="receipt">${icon('download')} Receipt</button>` : ''}
       ${p.status === 'confirmed' && s.role === 'ceo' ? html`<button type="button" class="btn" data-act="correct">${icon('pen')} Correct amount</button>` : ''}
-      ${p.status === 'confirmed' && can('payments.confirm') ? html`<button type="button" class="btn danger" data-act="void">Void</button>` : ''}
+      ${p.status === 'confirmed' && can('payments.record') ? html`<button type="button" class="btn danger" data-act="void">Void</button>` : ''}
       ${canConfirm ? html`<button type="button" class="btn danger" data-act="reject">Reject</button><button type="button" class="btn ok" data-act="confirm">${icon('check')} Confirm received</button>` : ''}
       ${!canConfirm && p.status !== 'confirmed' ? html`<button type="button" class="btn" data-act="__close">Close</button>` : ''}</div>`,
     acts: {
