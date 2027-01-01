@@ -99,8 +99,26 @@ async function admin(u) {
   return { role: 'admin', n, today, attendance: att };
 }
 
+/** Ids of everything waiting for the CEO: pending approvals, flagged payments, disputed lessons. */
+const attentionIds = async () => (await db.one(`SELECT
+    ARRAY(SELECT id FROM approvals WHERE status='pending') AS approvals,
+    ARRAY(SELECT id FROM real_payments WHERE cardinality(flags) > 0 AND status IN ('pending','confirmed') AND reconciled_at IS NULL) AS flags,
+    ARRAY(SELECT id FROM training_sessions WHERE disputed) AS disputes`));
+/** The CEO opened the Home page alert: those items stop showing there. New ones still will. */
+router.post('/attention/seen', requirePerm('oversight.view'), h(async (req, res) => {
+  const given = (k) => (Array.isArray(req.body[k]) ? req.body[k].map(Number) : []);
+  const now = await attentionIds();
+  await db.tx(async (c) => {
+    const seen = (await c.one('SELECT attention_seen AS s FROM users WHERE id=$1 FOR UPDATE', [req.user.id])).s;
+    // Only items still waiting are kept, so the list never grows without end.
+    const next = Object.fromEntries(Object.entries(now).map(([k, ids]) => { const ok = new Set([...(seen[k] || []), ...given(k)]); return [k, ids.filter((i) => ok.has(i))]; }));
+    await c.query('UPDATE users SET attention_seen=$2 WHERE id=$1', [req.user.id, JSON.stringify(next)]);
+  });
+  res.json({ ok: true });
+}));
+
 async function ceo(u) {
-  const [n, money, series, staff, approvals, flags, logins] = await Promise.all([
+  const [n, money, series, staff, waiting, me, logins] = await Promise.all([
     opsNumbers(),
     db.one(`SELECT
         (SELECT COALESCE(sum(amount),0) FROM real_payments WHERE status='confirmed' AND date_trunc('month', paid_on) = date_trunc('month', ${TODAY}) - interval '1 month') AS revenue_last_month,
@@ -118,12 +136,12 @@ async function ceo(u) {
                     (SELECT count(*) FROM audit_log l WHERE l.actor_id=u.id AND ${LOCAL_DAY('l.at')} = ${TODAY}) AS actions_today
                FROM users u LEFT JOIN staff_attendance a ON a.user_id=u.id AND a.day=${TODAY}
               WHERE u.role IN ('admin','receptionist','instructor') AND u.status='active' AND NOT u.is_test ORDER BY actions_today DESC, u.full_name`),
-    db.one(`SELECT count(*) AS n FROM approvals WHERE status='pending'`),
-    db.one(`SELECT count(*) AS n FROM real_payments WHERE cardinality(flags) > 0 AND status IN ('pending','confirmed') AND reconciled_at IS NULL`),
+    attentionIds(),
+    db.one('SELECT attention_seen AS s FROM users WHERE id=$1', [u.id]),
     db.one(`SELECT count(*) AS n FROM login_events WHERE NOT success AND at > now() - interval '24 hours'`),
   ]);
-  const disputes = await db.one(`SELECT count(*) AS n FROM training_sessions WHERE disputed`);
-  return { role: 'ceo', n, money, series, staff, approvals: approvals.n, flags: flags.n, failed_logins: logins.n, disputes: disputes.n };
+  const attention = Object.fromEntries(Object.entries(waiting).map(([k, ids]) => { const seen = new Set(me.s[k] || []); return [k, ids.filter((i) => !seen.has(i))]; }));
+  return { role: 'ceo', n, money, series, staff, approvals: waiting.approvals.length, attention, failed_logins: logins.n };
 }
 
 async function health() {

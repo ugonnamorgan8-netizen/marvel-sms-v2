@@ -813,6 +813,9 @@ This guide describes Marvel SMS version 3.14 (December 2026). Screens may change
 - Students can leave a review at any time from Reviews in the menu: what it is about (the school, their instructor, lessons, the car, the office, the app), 1 to 5 stars and a comment. Reviews carry the student's name and can't be changed after sending.
 - The CEO reads all reviews in Reviews, with the average rating, and is notified of each one. Other staff don't see daily reports or reviews.
 
+### Home page alerts (v3.23)
+- The CEO's "Needs your attention" alerts on Home go away once tapped and opened, and come back only when there is something new. Items stay listed in Oversight and Approvals until they are dealt with.
+
 ### The assistant
 - The assistant (the chat button) can answer questions about the app, look things up and do things for the signed-in person, with exactly the same permissions they have. Anything that changes data is shown first and only happens when they tap "Do it".
 - Tap the sparkles button at the bottom right of any screen and type what you need in your own words, for example "turn on notifications", "I need an enrolment link for Church group, 14 days", "how much do I owe?" or "how do I confirm a payment?". Typos and Pidgin are fine.

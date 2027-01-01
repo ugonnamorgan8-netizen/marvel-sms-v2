@@ -21,10 +21,11 @@ export function html(strings, ...vals) {
   return new Raw(out);
 }
 
-// ───── Top progress bar (shown for any network work > 120ms) ─────
-const prog = { n: 0, el: null, t: null, w: 0 };
+// ───── Top progress bar: only while the app itself is opening or reloading, never for later work ─────
+const prog = { n: 0, el: null, t: null, off: false, idle: null };
 export function progressStart() {
-  if (prog.n++ > 0) return;
+  clearTimeout(prog.idle);
+  if (prog.n++ > 0 || prog.off) return;
   clearTimeout(prog.t);
   prog.t = setTimeout(() => {
     prog.el = prog.el || Object.assign(document.createElement('div'), { className: 'topprog', innerHTML: '<i></i>' });
@@ -35,7 +36,18 @@ export function progressStart() {
   }, 120);
 }
 export function progressDone() {
-  if (prog.n === 0 || --prog.n > 0) return;
+  if (prog.n === 0 || --prog.n > 0 || prog.off) return;
+  prog.idle = setTimeout(pageLoaded, 1000); // pages outside the app (certificate check, enrolment form)
+  finishBar();
+}
+/** The first page is on screen: the bar stays away until the next reload. */
+export function pageLoaded() {
+  if (prog.off) return;
+  prog.off = true;
+  clearTimeout(prog.idle);
+  finishBar();
+}
+function finishBar() {
   clearTimeout(prog.t);
   if (!prog.el?.classList.contains('on')) return;
   prog.el.firstChild.style.transform = 'scaleX(1)';

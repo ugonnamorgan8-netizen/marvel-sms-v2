@@ -790,3 +790,6 @@ CREATE TABLE IF NOT EXISTS student_reviews (
   created_at     timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS student_reviews_student_idx ON student_reviews (student_id, id DESC);
+
+-- v3.23: which approvals, flagged payments and disputed lessons the CEO has already opened from the Home page alert.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS attention_seen jsonb NOT NULL DEFAULT '{}';

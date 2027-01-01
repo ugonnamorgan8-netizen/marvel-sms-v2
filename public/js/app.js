@@ -1,4 +1,4 @@
-import { html, raw, icon, api, get, post, toast, fail, initials, modal, acts, avatar, pageSkeleton, outbox, invalidate, showCredentials } from './core.js';
+import { html, raw, icon, api, get, post, toast, fail, initials, modal, acts, avatar, pageSkeleton, outbox, invalidate, showCredentials, pageLoaded } from './core.js';
 import { S, can, go } from './state.js';
 import { loginView, changePasswordView, verifyView, resetView } from './views/auth.js';
 
@@ -236,6 +236,7 @@ async function route() {
     if (token !== routeToken) return;
     if (!samePage) work.classList.add('view-in');
     el.replaceChildren(work);
+    pageLoaded();
     if (!samePage && navFocus) { el.focus({ preventScroll: true }); }
     navFocus = true;
     maybeTour();
@@ -243,6 +244,7 @@ async function route() {
     clearTimeout(skelTimer);
     if (token !== routeToken) return;
     if (e.status === 401 || e.status === 428) return;
+    pageLoaded();
     el.replaceChildren(box);
     box.innerHTML = String(html`<div class="empty" style="padding-top:60px">${icon('alert')}<b>Couldn't load this page</b><span class="small">${e.message}</span><br><br><button class="btn" id="retry">${icon('refresh')} Try again</button></div>`);
     box.querySelector('#retry').onclick = () => route();

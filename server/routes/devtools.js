@@ -25,7 +25,7 @@ const SECRET_KEY = /hash|secret|token|password|p256dh/i;
 // Tables that may be edited, and the columns in them that may not.
 const BASE_LOCK = ['id', 'created_at', 'created_by'];
 const EDITABLE = {
-  users: [...BASE_LOCK, 'role', 'token_version', 'can_give_discount', 'can_edit_plan', 'can_share_enrol', 'deleted_at', 'last_login_at', 'last_seen_at'],
+  users: [...BASE_LOCK, 'role', 'token_version', 'can_give_discount', 'can_edit_plan', 'can_share_enrol', 'attention_seen', 'deleted_at', 'last_login_at', 'last_seen_at'],
   student_profiles: ['user_id', 'student_code'],
   courses: BASE_LOCK,
   vehicles: BASE_LOCK,

@@ -293,13 +293,18 @@ function ceo(ctx, d) {
   const { n, money } = d;
   const change = money.revenue_last_month ? Math.round(((n.revenue_month - money.revenue_last_month) / money.revenue_last_month) * 100) : null;
   const max = Math.max(1, ...d.series.flatMap((m) => [m.income, m.expenses]));
-  const alerts = d.approvals + d.flags + d.disputes;
+  // Only what the CEO hasn't opened yet. Each alert leads to the page that lists its items, and goes away once opened.
+  const needs = (page, ic, kinds) => {
+    const parts = kinds.map(([k, label]) => [d.attention?.[k]?.length, label]).filter(([c]) => c);
+    return parts.length ? html`<a class="callout bad" href="#/${page}" data-act="seen" data-kinds="${kinds.map(([k]) => k).join(',')}">${icon(ic)}<div class="grow"><b>Needs your attention:</b> ${parts.map(([c, l]) => `${c} ${l}${c > 1 ? 's' : ''}`).join(' · ')}</div>${icon('chevron')}</a>` : '';
+  };
   ctx.el.innerHTML = String(html`<div class="stack">
     <div class="page-head" style="margin-bottom:0"><div><p class="muted" style="margin:0">${greet()},</p><h1>${S.me.full_name}</h1></div>
       <div class="row wrap" style="gap:6px;justify-content:flex-end"><a class="btn sm" href="#/reports">${icon('download')} Reports</a><a class="btn sm danger" href="#/delete-accounts">${icon('trash', 'sm')} Delete accounts</a></div></div>
     ${installCard()}
     ${certBanner(n.pending_certs)}
-    ${alerts ? html`<a class="callout bad" href="#/oversight">${icon('shield')}<div class="grow"><b>Needs your attention:</b> ${[d.approvals && `${d.approvals} approval${d.approvals > 1 ? 's' : ''}`, d.flags && `${d.flags} flagged payment${d.flags > 1 ? 's' : ''}`, d.disputes && `${d.disputes} disputed lesson${d.disputes > 1 ? 's' : ''}`].filter(Boolean).join(' · ')}</div>${icon('chevron')}</a>` : ''}
+    ${needs('oversight', 'shield', [['flags', 'flagged payment'], ['disputes', 'disputed lesson']])}
+    ${needs('approvals', 'check2', [['approvals', 'approval']])}
     <div class="grid md-g2">
       <div class="stat hero"><span class="ico">${icon('wallet', 'sm')}</span><div class="lbl">Revenue this month</div><div class="val" style="font-size:30px">${naira(n.revenue_month)}</div>
         <div class="sub">${change == null ? `Last month ${naira(money.revenue_last_month)}` : `${change >= 0 ? '▲' : '▼'} ${Math.abs(change)}% vs last month (${naira(money.revenue_last_month)})`}</div>
@@ -326,7 +331,15 @@ function ceo(ctx, d) {
           <span class="badge ${s.actions_today ? 'info' : ''}">${s.actions_today} actions</span></a>`) : empty('No staff yet', 'Add staff from the Staff page.')}</div></div>
     </div>
   </div>`);
-  acts(ctx.el, commonActs);
+  acts(ctx.el, {
+    ...commonActs,
+    seen: async (t) => {
+      const ids = Object.fromEntries(t.dataset.kinds.split(',').map((k) => [k, d.attention[k]]));
+      t.remove();
+      go(t.getAttribute('href').slice(1));
+      await post('/attention/seen', ids, { noQueue: true }).catch(() => {}); // not saved: it simply shows again
+    },
+  });
 }
 
 // ═════════ Developer ═════════
