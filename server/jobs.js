@@ -41,6 +41,8 @@ async function runDaily(d) {
   out.messages_pruned = (await db.query(`UPDATE outbound_messages SET body='', title='' WHERE created_at < now() - interval '90 days' AND body <> ''`)).rowCount;
   out.rate_limits_pruned = (await db.query(`DELETE FROM rate_limits WHERE reset_at < now() - interval '1 day'`)).rowCount;
   out.idempotency_pruned = (await db.query(`DELETE FROM idempotency_keys WHERE created_at < now() - interval '14 days'`)).rowCount;
+  // A session lasts 12 hours at most, so older rows are already dead.
+  await db.query(`DELETE FROM sign_ins WHERE created_at < now() - interval '2 days'`);
 
   // 0a. Server errors in the last day: a short summary for the developer (each first error also alerts straight away).
   const errs = await db.one(`SELECT count(*)::int AS n FROM error_log WHERE at > now() - interval '24 hours'`);

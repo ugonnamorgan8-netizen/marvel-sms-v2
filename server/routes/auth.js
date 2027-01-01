@@ -5,7 +5,7 @@ const mail = require('../mail');
 const { rateLimit, store, ipKey, passwordCheckLimiter } = require('../ratelimit');
 const db = require('../db');
 const audit = require('../audit');
-const { issue, clear, permsFor, ROLE_LABEL } = require('../auth');
+const { startSession, endSession, clear, permsFor, ROLE_LABEL } = require('../auth');
 const { getSettings, notify } = require('../services');
 const { h, str, bad, HttpError, ipOf, phone: phoneOk, email: emailOk } = require('../util');
 
@@ -76,12 +76,13 @@ router.post('/login', loginLimiter, h(async (req, res) => {
   await db.query(
     `INSERT INTO daily_activity (user_id, day) VALUES ($1, (now() AT TIME ZONE $2)::date)
      ON CONFLICT (user_id, day) DO UPDATE SET hits = daily_activity.hits + 1, last_at = now()`, [u.id, db.TZ]);
-  issue(res, u);
+  await startSession(res, u);
   res.json({ ok: true });
 }));
 
 router.post('/logout', h(async (req, res) => {
   clear(res);
+  await endSession(req);
   res.json({ ok: true });
 }));
 
@@ -125,7 +126,7 @@ router.post('/change-password', passwordCheckLimiter, h(async (req, res) => {
     `UPDATE users SET password_hash = $2, must_change_password = false, token_version = token_version + 1
       WHERE id = $1 RETURNING id, token_version`, [req.user.id, hash]);
   await audit.log(req, 'auth.password_changed', 'user', req.user.id);
-  issue(res, upd); // keep this device signed in, sign out all others
+  await startSession(res, upd); // keep this device signed in, sign out all others
   res.json({ ok: true });
 }));
 

@@ -1,3 +1,4 @@
+const crypto = require('crypto');
 const jwt = require('jsonwebtoken');
 const db = require('./db');
 const { HttpError, forbidden } = require('./util');
@@ -87,9 +88,24 @@ const MANAGEABLE = {
   admin: ['receptionist', 'instructor'],
 };
 
-/** since: when the person really signed in (seconds); renewals carry it over. */
-function issue(res, user, since = Math.floor(Date.now() / 1000)) {
-  const token = jwt.sign({ uid: user.id, tv: user.token_version, since }, SECRET,
+/** Starts a new signed-in session, recorded in sign_ins so that signing out can really end it. */
+async function startSession(res, user) {
+  const sid = crypto.randomUUID();
+  await db.query('INSERT INTO sign_ins (id, user_id) VALUES ($1, $2)', [sid, user.id]);
+  issue(res, user, sid, Math.floor(Date.now() / 1000));
+}
+/**
+ * Ends this cookie's session, and with it every copy of the cookie. An expired cookie counts too: a stolen copy may have
+ * been kept alive after the owner's own one ran out.
+ */
+async function endSession(req) {
+  let p;
+  try { p = jwt.verify(req.cookies?.[COOKIE] || '', SECRET, { ...JWT_OPTS, ignoreExpiration: true }); } catch { return; }
+  if (p.sid) await db.query('UPDATE sign_ins SET ended_at = now() WHERE id = $1 AND user_id = $2 AND ended_at IS NULL', [p.sid, p.uid]);
+}
+/** since: when the person really signed in (seconds); renewals carry it and the session's id over. */
+function issue(res, user, sid, since) {
+  const token = jwt.sign({ uid: user.id, tv: user.token_version, sid, since }, SECRET,
     { expiresIn: SESSION_IDLE_MIN * 60, algorithm: 'HS256', issuer: JWT_OPTS.issuer, audience: JWT_OPTS.audience });
   res.cookie(COOKIE, token, {
     httpOnly: true,
@@ -117,17 +133,18 @@ async function loadUser(req, res, next) {
     // maxAge also ends the week-long sessions issued before automatic sign-out existed.
     const p = jwt.verify(token, SECRET, { ...JWT_OPTS, maxAge: SESSION_IDLE_MIN * 60 });
     const since = p.since ?? p.iat;
+    if (!p.sid) return next(); // from before sessions were recorded: sign in again
     if (Date.now() / 1000 - since > SESSION_MAX_S) return next();
     const u = await db.one(
       `SELECT id, username, role, full_name, phone, email, status, must_change_password, token_version, created_at, can_share_enrol, can_give_discount, can_edit_plan, is_test,
               ${AVATAR_SQL('users')}
-         FROM users WHERE id = $1`,
-      [p.uid]
+         FROM users WHERE id = $1 AND EXISTS (SELECT 1 FROM sign_ins s WHERE s.id = $2 AND s.user_id = users.id AND s.ended_at IS NULL)`,
+      [p.uid, p.sid]
     );
     if (u && u.status === 'active' && u.token_version === p.tv) {
       req.user = u;
       // Renew while a person is using the app (the app sends X-Active: 0 for its own background checks).
-      if (Date.now() / 1000 - p.iat > RENEW_AFTER_S && req.get('X-Active') !== '0' && !req.path.startsWith('/auth/log')) issue(res, u, since);
+      if (Date.now() / 1000 - p.iat > RENEW_AFTER_S && req.get('X-Active') !== '0' && !req.path.startsWith('/auth/log')) issue(res, u, p.sid, since);
       const now = Date.now();
       if ((seenCache.get(u.id) || 0) < now - 5 * 60_000) {
         seenCache.set(u.id, now);
@@ -161,5 +178,5 @@ const requireRole = (...roles) => (req, _res, next) =>
 
 module.exports = {
   ROLES, STAFF, ROLE_LABEL, PERMS, MANAGEABLE, permsFor, can,
-  issue, clear, loadUser, requireAuth, requirePerm, requireRole, AVATAR_SQL, seesTest,
+  startSession, endSession, clear, loadUser, requireAuth, requirePerm, requireRole, AVATAR_SQL, seesTest,
 };

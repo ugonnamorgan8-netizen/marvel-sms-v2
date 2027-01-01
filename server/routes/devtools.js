@@ -45,6 +45,7 @@ const WHY_READONLY = {
   expenses: 'Money records. Use the Expenses page.',
   audit_log: 'The audit trail can never be changed.',
   login_events: 'Sign-in history can never be changed.',
+  sign_ins: 'Sessions are ended by signing out. To end someone\'s, use "Sign out everywhere" on their page.',
   bank_alerts: 'Bank alerts are evidence of money received.',
   certificates: 'Certificates are issued and approved on the Certificates page.',
   staff_attendance: 'Attendance records are evidence; staff clock in and out themselves.',

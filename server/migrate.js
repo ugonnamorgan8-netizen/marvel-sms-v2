@@ -22,7 +22,7 @@ function grantsSql(app) {
     GRANT USAGE ON SCHEMA public TO ${r};
     GRANT SELECT, INSERT, UPDATE ON ALL TABLES IN SCHEMA public TO ${r};
     REVOKE UPDATE ON audit_log, login_events FROM ${r};
-    GRANT DELETE ON idempotency_keys, rate_limits, assistant_memory TO ${r};
+    GRANT DELETE ON idempotency_keys, rate_limits, assistant_memory, sign_ins TO ${r};
     GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO ${r};
     GRANT EXECUTE ON FUNCTION marvel_remove_account(int) TO ${r};
     -- The developer's read-only query box runs as marvel_console: it can read every column except secrets

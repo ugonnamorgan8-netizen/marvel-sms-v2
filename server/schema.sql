@@ -793,3 +793,13 @@ CREATE INDEX IF NOT EXISTS student_reviews_student_idx ON student_reviews (stude
 
 -- v3.23: which approvals, flagged payments and disputed lessons the CEO has already opened from the Home page alert.
 ALTER TABLE users ADD COLUMN IF NOT EXISTS attention_seen jsonb NOT NULL DEFAULT '{}';
+
+-- v3.26: one row per sign-in. The session cookie carries the row's id, so signing out ends every copy of that cookie.
+CREATE TABLE IF NOT EXISTS sign_ins (
+  id          uuid PRIMARY KEY,
+  user_id     int NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  ended_at    timestamptz
+);
+CREATE INDEX IF NOT EXISTS sign_ins_user_idx ON sign_ins (user_id);
+CREATE INDEX IF NOT EXISTS sign_ins_created_idx ON sign_ins (created_at);

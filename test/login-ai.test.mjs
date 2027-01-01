@@ -39,9 +39,25 @@ test('a fake or edited sign-in cookie is refused', async () => {
 });
 test('a stolen session cannot be kept alive for ever', async () => {
   const jwt = (await import('jsonwebtoken')).default; const u = (await k.q('SELECT id, token_version tv FROM users WHERE username=$1', ['stub']))[0]; const sec = Math.floor(Date.now() / 1000);
-  const make = (extra) => 'msid=' + jwt.sign({ uid: u.id, tv: u.tv, iat: sec - 300, ...extra }, 'test-only-jwt-secret-000000000000', { expiresIn: 900, issuer: 'marvel-sms', audience: 'marvel-sms' });
+  const sid = '11111111-1111-4111-8111-111111111111'; await k.q('INSERT INTO sign_ins (id, user_id) VALUES ($1,$2)', [sid, u.id]);
+  const make = (extra) => 'msid=' + jwt.sign({ uid: u.id, tv: u.tv, sid, iat: sec - 300, ...extra }, 'test-only-jwt-secret-000000000000', { expiresIn: 900, issuer: 'marvel-sms', audience: 'marvel-sms' });
   const r = await k.caller(make({ since: sec - 3600 }))('GET', '/auth/me'); assert.equal(r.d.user?.username, 'stub'); const n = jwt.decode(r.cookie.split('=')[1]); assert.equal(n.since, sec - 3600, 'renewing forgets when the person really signed in');
   assert.equal((await k.caller(make({ since: sec - 13 * 3600 }))('GET', '/auth/me')).d.user, null);
+});
+test('signing out kills every copy of the cookie, and only that sign-in', async () => {
+  const jwt = (await import('jsonwebtoken')).default; await person('copy1', 'receptionist'); const on = async (c) => !!(await c('GET', '/auth/me')).d.user;
+  const phone = await k.login('copy1'), laptop = await k.login('copy1'); const thief = k.caller(phone.cookie); assert.ok(await on(thief));
+  const r = await phone('POST', '/auth/logout', {}); assert.equal(r.s, 200); assert.equal(await on(thief), false, 'a copied cookie still works after signing out'); assert.equal((await thief('GET', '/students')).s, 401); assert.ok(await on(laptop));
+  // The thief renewed their copy; the owner's own cookie ran out before they pressed Sign out.
+  const own = await k.login('copy1'); const copy = k.caller(own.cookie); const p = jwt.decode(own.cookie.split('=')[1]); const old = { ...p, iat: p.iat - 7200, exp: p.iat - 3600 };
+  await k.caller('msid=' + jwt.sign(old, 'test-only-jwt-secret-000000000000'))('POST', '/auth/logout', {}); assert.equal(await on(copy), false, 'signing out with an expired cookie leaves the stolen copy working');
+  // A forged cookie cannot end or borrow someone else's sign-in, and cookies without a recorded sign-in are refused.
+  const q = jwt.decode(laptop.cookie.split('=')[1]); await k.caller('msid=' + jwt.sign(q, 'wrong-secret'))('POST', '/auth/logout', {}); assert.ok(await on(laptop));
+  for (const x of [{ sid: undefined }, { sid: 'rubbish' }, { sid: '22222222-2222-4222-8222-222222222222' }, { uid: k.ids.ceo }]) assert.equal(await on(k.caller('msid=' + jwt.sign(JSON.parse(JSON.stringify({ ...q, ...x })), 'test-only-jwt-secret-000000000000'))), false);
+  // Changing the password keeps this device and drops the other; "all devices" drops everything; signing in again works.
+  const other = await k.login('copy1'); const c = await laptop('POST', '/auth/change-password', { current: PW, next: 'Another-pass-1' }); laptop.cookie = c.cookie; assert.ok(await on(laptop)); assert.equal(await on(other), false);
+  await laptop('POST', '/auth/logout-all', {}); assert.equal(await on(laptop), false); assert.ok(await on(await k.login('copy1', undefined, 'Another-pass-1')));
+  assert.equal((await k.caller()('POST', '/auth/logout', {})).s, 200);
 });
 test('assistant: tapping "Do it" twice at once does it once', async () => {
   const c = await k.login('rec', kAI.base); await k.student('ai1'); const sid = k.ids.ai1; next = { name: 'do_action', input: { method: 'POST', path: '/charges', body_json: JSON.stringify({ student_id: sid, kind: 'other', description: 'AI charge', amount: 500 }), summary: 'Add a charge' } };
