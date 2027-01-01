@@ -28,6 +28,20 @@ test('someone holding an open phone cannot guess the current password without li
   await person('guess3', 'receptionist'); const c = await k.login('guess3'); let last; for (let i = 0; i < 25 && last !== 429; i++) last = (await c('POST', '/auth/change-password', { current: 'wrong' + i, next: 'Another-pass-1' })).s; assert.equal(last, 429);
   await person('guess4', 'ceo'); const d = await k.login('guess4'); last = 0; for (let i = 0; i < 25 && last !== 429; i++) last = (await d('POST', '/dev/delete-pin', { password: 'wrong' + i, pin: '5937', pin_confirm: '5937' })).s; assert.equal(last, 429);
 });
+test('the email address cannot be changed without the password, by any route', async () => {
+  const mail = async (u) => (await k.q('SELECT email FROM users WHERE username=$1', [u]))[0].email; const put = (c, b) => c('PUT', '/auth/profile', { phone: '08031234567', ...b });
+  for (const [u, role] of [['mail1', 'student'], ['mail2', 'receptionist'], ['mail3', 'developer']]) {
+    await person(u, role); const c = await k.login(u); const was = u + '@example.test';
+    for (const b of [{}, { current: '' }, { current: 'wrong-pass-1' }, { current: null }, { current: { a: 1 } }, { current: [PW + 'x'] }]) { const r = await put(c, { email: 'thief@example.test', ...b }); assert.ok(r.s >= 400 && r.s < 500, u + JSON.stringify(b) + r.s); assert.equal(await mail(u), was); }
+    assert.equal((await put(c, { email: '' })).s, 400, 'removing the address needs the password too'); assert.equal((await put(c, {})).s, 200); assert.equal(await mail(u), was, 'leaving the email out must not wipe it');
+    assert.equal((await put(c, { phone: '08039999999', email: was })).s, 200, 'the phone number alone needs no password');
+    assert.equal((await put(c, { email: 'new-' + was, current: PW })).s, 200); assert.equal(await mail(u), 'new-' + was);
+    assert.equal(Number((await k.q(`SELECT count(*) n FROM notifications WHERE title='Email address changed' AND target_user_id=$1`, [k.ids[u]]))[0].n), 1);
+    const log = JSON.stringify(await k.q('SELECT details FROM audit_log WHERE entity_id::text=$1', [String(k.ids[u])])); assert.ok(!log.includes(PW), 'password written in the history');
+  }
+  const d = await k.login('mail3'); assert.equal((await d('PUT', '/staff/' + k.ids.mail3, { full_name: 'Fake mail3', phone: '08031234567', email: 'thief@example.test' })).s, 400); assert.equal(await mail('mail3'), 'new-mail3@example.test');
+  const g = await k.login('mail2'); let last; for (let i = 0; i < 25 && last !== 429; i++) last = (await put(g, { email: 'thief@example.test', current: 'wrong' + i })).s; assert.equal(last, 429); assert.equal(await mail('mail2'), 'new-mail2@example.test');
+});
 test('password reset: made-up links fail, requests are limited, replies never reveal who exists', async () => {
   const c = k.caller(); const x = await c('POST', '/auth/forgot', { username: 'stua' }), y = await c('POST', '/auth/forgot', { username: 'nobody-here' }); assert.deepEqual(x.d, y.d); for (let i = 0; i < 2; i++) await c('POST', '/auth/forgot', { username: 'stua' }); assert.equal((await c('POST', '/auth/forgot', { username: 'stua' })).s, 429);
   let last; for (let i = 0; i < 25 && last !== 429; i++) { last = (await c('POST', '/auth/reset', { token: 'guess' + i, password: 'Abcdefg1' })).s; assert.ok([400, 429].includes(last)); } assert.equal(last, 429);

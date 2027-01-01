@@ -369,6 +369,7 @@ router.put('/staff/:id', requirePerm('staff.manage'), h(async (req, res) => {
   const full_name = str(req.body.full_name, 'Full name', { required: true, min: 3, max: 120 });
   const phone = phoneOk(req.body.phone, 'Phone');
   const email = emailOk(req.body.email, 'Email');
+  if (uid === req.user.id && (email || null) !== (target.email || null)) throw bad('Change your own email address on My profile, where your password is asked for');
   await db.query(`UPDATE users SET full_name=$2, phone=$3, email=$4, role=$5,
                     token_version = token_version + CASE WHEN role <> $5 THEN 1 ELSE 0 END WHERE id=$1`,
     [uid, full_name, phone, email, role]);

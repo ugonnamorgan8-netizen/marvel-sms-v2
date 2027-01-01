@@ -16,6 +16,7 @@ export async function profile(ctx) {
     ${me.student ? html`<div class="callout small">${icon('award')}<div>Your certificate name: <b>${me.student.certificate_name}</b>. If it's spelt wrong, tell the office before your certificate is approved.</div></div>` : ''}
     <form class="card form" data-form="profile"><h3>Contact details</h3>
       <div class="two">${field('Phone', 'phone', { type: 'tel', value: me.phone })}${field('Email', 'email', { type: 'email', value: me.email })}</div>
+      <div id="emailpw" class="hide">${field('Current password', 'current', { type: 'password', required: true, hint: 'Needed to change your email address, because password reset links are sent there.', attrs: 'autocomplete="current-password" disabled' })}</div>
       <button class="btn" type="submit">Save</button></form>
     <div class="card stack"><h3>Appearance</h3><div class="seg">${[['system', 'System'], ['light', 'Light'], ['dark', 'Dark']].map(([k, l]) => html`<button data-act="theme" data-t="${k}" class="${theme === k ? 'on' : ''}">${l}</button>`)}</div></div>
     <div class="card stack"><h3>App</h3>
@@ -34,13 +35,28 @@ export async function profile(ctx) {
       <div class="row wrap"><button class="btn" data-act="logout">${icon('logout')} Sign out</button><button class="btn danger" data-act="logoutall">Sign out of all devices</button></div></div>
   </div>`);
   forms(ctx.el, {
-    profile: async (d) => { await put('/auth/profile', d); Object.assign(S.me, d); toast('Saved', 'ok'); ctx.reload(); },
+    profile: async (d) => {
+      const { current, ...details } = d;
+      // With a password in it, the change is never kept on the phone to be sent later.
+      await put('/auth/profile', d, current ? { noQueue: true } : undefined);
+      Object.assign(S.me, details); toast('Saved', 'ok'); ctx.reload();
+    },
     pw: async (d, f) => {
       if (d.next !== d.confirm) throw new Error('New passwords do not match');
       await post('/auth/change-password', { current: d.current, next: d.next });
       f.reset(); toast('Password changed', 'ok');
     },
   });
+  // The password box appears only when the email address is different (a disabled box is neither required nor sent).
+  const contact = ctx.el.querySelector('[data-form=profile]');
+  const askPassword = () => {
+    const changed = contact.elements.email.value.trim() !== (me.email || '');
+    contact.querySelector('#emailpw').classList.toggle('hide', !changed);
+    contact.elements.current.disabled = !changed;
+    if (!changed) contact.elements.current.value = '';
+  };
+  contact.elements.email.addEventListener('input', askPassword);
+  contact.elements.email.addEventListener('change', askPassword);
   // Phone notifications: state depends on the device, so it is filled in after the page draws.
   const PUSH_TEXT = {
     'off-server': 'Phone notifications are not available yet. The school is still setting them up.',

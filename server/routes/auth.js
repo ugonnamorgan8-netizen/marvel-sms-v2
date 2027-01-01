@@ -130,12 +130,25 @@ router.post('/change-password', passwordCheckLimiter, h(async (req, res) => {
   res.json({ ok: true });
 }));
 
-router.put('/profile', h(async (req, res) => {
+/**
+ * Reset links go to the email address, so whoever changes it can take over the account: the current password is needed,
+ * even on a phone that is already signed in. The phone number alone can be changed without it.
+ */
+const checkingPassword = (req, res, next) => (req.body.current ? passwordCheckLimiter(req, res, next) : next());
+router.put('/profile', checkingPassword, h(async (req, res) => {
   if (!req.user) throw new HttpError(401, 'Please sign in');
   const phone = phoneOk(req.body.phone, 'Phone');
-  const email = emailOk(req.body.email, 'Email');
+  const email = req.body.email === undefined ? req.user.email : emailOk(req.body.email, 'Email');
+  const emailChanged = (email || null) !== (req.user.email || null);
+  if (emailChanged) {
+    const current = str(req.body.current, 'Current password', { max: 200 });
+    if (!current) throw bad('Enter your current password to change your email address');
+    const u = await db.one('SELECT password_hash FROM users WHERE id = $1', [req.user.id]);
+    if (!(await bcrypt.compare(current, u.password_hash))) throw bad('Current password is incorrect');
+  }
   await db.query('UPDATE users SET phone = $2, email = $3 WHERE id = $1', [req.user.id, phone, email]);
   await audit.log(req, 'user.profile_updated', 'user', req.user.id, { phone, email });
+  if (emailChanged) await notify({ user: req.user.id }, { title: 'Email address changed', body: 'The email address on your account was changed. If this wasn\u2019t you, change your password and tell the school office straight away.', kind: 'alert', link: '#/profile' });
   res.json({ ok: true });
 }));
 
