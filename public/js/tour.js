@@ -13,6 +13,7 @@ const STEPS = {
     { path: '/sessions', title: 'Your lessons', text: 'See your upcoming driving lessons. After each lesson, come back and <b>confirm it took place</b>. Only confirmed lessons count toward your progress.' },
     { path: '/pay', title: 'Payments', text: 'Check your balance, see past payments and find how to pay the school.' },
     { path: '/cbt', title: 'CBT exams', text: 'Practise and take your theory (CBT) exams here.' },
+    { path: '/reviews', title: 'Reviews', text: 'Tell the school how things are going, at any time. Your reviews go to the CEO.' },
     { path: '/my-certificate', title: 'Your certificate', text: 'Once you finish your training and it is approved, your certificate appears here to view and download.' },
   ],
   instructor: [
@@ -20,6 +21,7 @@ const STEPS = {
     { path: '/students', title: 'Your students', text: 'The students assigned to you, with their progress and lesson history.' },
     { path: '/cbt', title: 'CBT', text: 'Follow your students\u2019 theory exam results.' },
     { sel: '[data-act=clockin], [data-act=clockout]', title: 'Attendance', text: 'Clock in when you arrive and clock out when you leave.' },
+    { path: '/daily-reports', title: 'Daily report', text: 'At the end of the day, tell the CEO what you achieved and how it went.' },
   ],
   receptionist: [
     { path: '/students', title: 'Students', text: 'Register new students, update their details and see their progress.' },
@@ -27,6 +29,7 @@ const STEPS = {
     { path: '/sessions', title: 'Lessons', text: 'Schedule lessons and keep track of what is coming up.' },
     { path: '/enquiries', title: 'Registrations', text: 'Students register themselves online. Assign an instructor and approve them here.' },
     { sel: '[data-act=clockin], [data-act=clockout]', title: 'Attendance', text: 'Clock in when you arrive and clock out when you leave.' },
+    { path: '/daily-reports', title: 'Daily report', text: 'At the end of the day, tell the CEO what you achieved and how it went.' },
   ],
   admin: [
     { path: '/students', title: 'Students', text: 'Register students, assign instructors and follow their training.' },
@@ -34,12 +37,15 @@ const STEPS = {
     { path: '/sessions', title: 'Lessons', text: 'Schedule lessons and see the whole timetable.' },
     { path: '/approvals', title: 'Approvals', text: 'Requests that need a decision, such as discounts or voided payments, wait here.' },
     { path: '/certificates', title: 'Certificates', text: 'Certificates are prepared automatically and are released only after approval.' },
+    { path: '/daily-reports', title: 'Daily report', text: 'At the end of the day, tell the CEO what you achieved and how it went.' },
   ],
   ceo: [
     { path: '/oversight', title: 'Oversight', text: 'A watch on unusual activity: voided payments, rejections and staff patterns.' },
     { path: '/approvals', title: 'Approvals', text: 'Requests from staff that need your decision.' },
     { path: '/payments', title: 'Payments', text: 'Every payment, who recorded it and whether it is confirmed.' },
     { path: '/reports', title: 'Reports', text: 'Income, expenses and training figures for any period.' },
+    { path: '/daily-reports', title: 'Daily reports', text: 'What each staff member achieved and how their day went.' },
+    { path: '/reviews', title: 'Reviews', text: 'What students say about the school.' },
     { path: '/settings', title: 'Settings', text: 'School details, fees, bank details and vehicles.' },
   ],
   developer: [

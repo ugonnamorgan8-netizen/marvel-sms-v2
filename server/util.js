@@ -65,7 +65,7 @@ function date(v, name, { required = false } = {}) {
     if (required) throw bad(`${name} is required`);
     return null;
   }
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(v) || isNaN(Date.parse(v))) throw bad(`${name} must be a date (YYYY-MM-DD)`);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(v) || isNaN(Date.parse(v)) || new Date(v).toISOString().slice(0, 10) !== v) throw bad(`${name} must be a date (YYYY-MM-DD)`);
   return v;
 }
 function id(v, name = 'id') {

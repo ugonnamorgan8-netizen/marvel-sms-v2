@@ -514,6 +514,7 @@ const PAGE_WORDS = {
   '/pay': ['pay page', 'payment page'], '/payments': ['payments page', 'payments list'], '/expenses': ['expenses page'],
   '/cbt': ['cbt page', 'exams page'], '/certificates': ['certificates page', 'issue certificates'], '/my-certificate': ['my certificate page'],
   '/certificates/design': ['certificate design', 'design certificate template'], '/enquiries': ['registrations page'], '/inbox': ['inbox', 'notifications inbox'],
+  '/daily-reports': ['daily reports page', 'daily report page'], '/reviews': ['reviews page'],
   '/reports': ['reports page'], '/approvals': ['approvals page'], '/oversight': ['oversight', 'oversight page', 'staff activity'], '/audit': ['audit trail', 'audit log', 'history of changes'],
   '/settings': ['settings', 'settings page'], '/system': ['system', 'system console', 'developer console'], '/enrol-links': ['enrolment links page'],
   '/delete-accounts': ['delete accounts', 'delete an account', 'remove account'], '/profile': ['my profile', 'profile page', 'account settings'],

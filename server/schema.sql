@@ -764,3 +764,29 @@ CREATE TABLE IF NOT EXISTS assistant_memory (
   PRIMARY KEY (user_id, phrase)
 );
 ALTER TABLE assistant_memory ADD COLUMN IF NOT EXISTS taught boolean NOT NULL DEFAULT false;
+
+-- ───── v3.22: staff daily reports and student reviews ─────
+-- One report per staff member per day; they can correct it until the end of the next day.
+CREATE TABLE IF NOT EXISTS staff_reports (
+  id            serial PRIMARY KEY,
+  user_id       int NOT NULL REFERENCES users(id),
+  day           date NOT NULL,
+  mood          int NOT NULL CHECK (mood BETWEEN 1 AND 5),
+  achievements  text NOT NULL,
+  challenges    text,
+  plans         text,
+  created_at    timestamptz NOT NULL DEFAULT now(),
+  updated_at    timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (user_id, day)
+);
+CREATE INDEX IF NOT EXISTS staff_reports_day_idx ON staff_reports (day DESC);
+CREATE TABLE IF NOT EXISTS student_reviews (
+  id             serial PRIMARY KEY,
+  student_id     int NOT NULL REFERENCES users(id),
+  about          text NOT NULL CHECK (about IN ('school','instructor','lessons','vehicle','office','app')),
+  instructor_id  int REFERENCES users(id), -- the student's instructor at the time, when the review is about them
+  rating         int NOT NULL CHECK (rating BETWEEN 1 AND 5),
+  comment        text NOT NULL,
+  created_at     timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS student_reviews_student_idx ON student_reviews (student_id, id DESC);

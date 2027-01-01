@@ -50,6 +50,8 @@ const WHY_READONLY = {
   staff_attendance: 'Attendance records are evidence; staff clock in and out themselves.',
   presence_checks: 'Spot-check answers are evidence.',
   cbt_attempts: 'Exam results are evidence.',
+  staff_reports: 'Daily reports are kept as the staff member wrote them.',
+  student_reviews: 'Reviews are kept as the student wrote them.',
   approvals: 'Approvals are decided on the Approvals page.',
 };
 

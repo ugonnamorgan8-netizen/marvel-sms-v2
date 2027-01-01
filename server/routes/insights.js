@@ -17,9 +17,11 @@ const bootedAt = Date.now();
 router.get('/dashboard', h(async (req, res) => {
   const u = req.user;
   const fn = { student, instructor, receptionist, admin, ceo, developer }[u.role];
-  const [out, enq] = await Promise.all([fn(u),
-    can(u, 'enquiries.manage') ? db.one(`SELECT count(*)::int AS n FROM enquiries WHERE status = 'new'`) : null]);
+  const [out, enq, sent] = await Promise.all([fn(u),
+    can(u, 'enquiries.manage') ? db.one(`SELECT count(*)::int AS n FROM enquiries WHERE status = 'new'`) : null,
+    can(u, 'dailyreport.write') ? reportSent(u.id) : null]);
   if (enq) out.enquiries_new = enq.n; // new online applications waiting for the office
+  if (sent !== null) out.report_sent = sent;
   res.json(out);
 }));
 
@@ -31,6 +33,7 @@ async function todaysSessions(where = 'TRUE', params = []) {
       WHERE ${LOCAL_DAY('t.scheduled_at')} = ${TODAY} AND t.status <> 'cancelled' AND ${where}
       ORDER BY t.scheduled_at`, params);
 }
+const reportSent = async (uid) => !!(await db.one(`SELECT 1 FROM staff_reports WHERE user_id=$1 AND day=${TODAY}`, [uid]));
 const attendance = (uid) => db.one(`SELECT clock_in, clock_out FROM staff_attendance WHERE user_id=$1 AND day=${TODAY}`, [uid]);
 
 async function student(u) {
@@ -322,7 +325,7 @@ router.get('/oversight', requirePerm('oversight.view'), h(async (req, res) => {
               WHERE l.at > now() - interval '7 days' AND l.actor_role IN ('admin','receptionist','instructor','developer')
                 AND NOT EXISTS (SELECT 1 FROM users tu WHERE tu.id = l.actor_id AND tu.is_test)
                 AND (to_char(l.at AT TIME ZONE '${TZ}', 'HH24:MI') < $1 OR to_char(l.at AT TIME ZONE '${TZ}', 'HH24:MI') > $2)
-                AND l.action NOT LIKE 'attendance.%' ORDER BY l.id DESC LIMIT 40`, [s.policy.work_start, s.policy.work_end]),
+                AND l.action NOT LIKE 'attendance.%' AND l.action NOT LIKE 'daily_report.%' ORDER BY l.id DESC LIMIT 40`, [s.policy.work_start, s.policy.work_end]),
     db.many(`SELECT actor_name, actor_role, count(*) AS actions,
                     count(*) FILTER (WHERE action LIKE 'payment.%') AS payment_actions,
                     count(*) FILTER (WHERE action IN ('payment.rejected','payment.voided','charge.discount','charge.voided')) AS sensitive
@@ -434,7 +437,7 @@ router.post('/system/run-jobs', requirePerm('system.manage'), h(async (req, res)
 /** Full data export (no file blobs). The CEO is always told when this happens. */
 router.get('/system/backup', requirePerm('system.manage', 'settings.business'), h(async (req, res) => {
   const tables = ['settings', 'users', 'student_profiles', 'courses', 'vehicles', 'charges', 'payments', 'expenses', 'training_sessions',
-    'cbt_questions', 'cbt_exams', 'cbt_attempts', 'certificates', 'notifications', 'approvals', 'staff_attendance', 'audit_log'];
+    'cbt_questions', 'cbt_exams', 'cbt_attempts', 'certificates', 'notifications', 'approvals', 'staff_attendance', 'staff_reports', 'student_reviews', 'audit_log'];
   const out = { exported_at: new Date().toISOString(), by: req.user.username, tables: {} };
   for (const t of tables) {
     const rows = await db.many(`SELECT * FROM ${t} ORDER BY 1`);

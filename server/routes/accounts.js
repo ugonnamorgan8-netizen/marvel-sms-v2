@@ -45,6 +45,7 @@ router.get('/dev/accounts', ...devOnly, h(async (req, res) => {
     `SELECT u.id, u.username, u.full_name, u.role, u.status, u.created_at, u.last_login_at, sp.student_code, sp.training_status,
             (EXISTS (SELECT 1 FROM payments p WHERE p.student_id=u.id) OR EXISTS (SELECT 1 FROM charges c WHERE c.student_id=u.id)
               OR EXISTS (SELECT 1 FROM certificates x WHERE x.student_id=u.id) OR EXISTS (SELECT 1 FROM training_sessions t WHERE t.student_id=u.id OR t.instructor_id=u.id)
+              OR EXISTS (SELECT 1 FROM staff_reports r WHERE r.user_id=u.id)
               OR EXISTS (SELECT 1 FROM login_events l WHERE l.user_id=u.id)) AS has_records
        FROM users u LEFT JOIN student_profiles sp ON sp.user_id=u.id
       WHERE u.role NOT IN ('developer','ceo') AND u.status <> 'deleted'
@@ -69,6 +70,8 @@ async function erase(c, u) {
   // Assistant conversations and what it learned can hold anything the person typed: wiped.
   await c.query(`UPDATE assistant_chats SET messages='[]', pending=NULL WHERE user_id=$1`, [u.id]);
   await c.query('DELETE FROM assistant_memory WHERE user_id=$1', [u.id]);
+  // Their star ratings stay in the school's averages; what they wrote goes.
+  await c.query(`UPDATE student_reviews SET comment='(removed)' WHERE student_id=$1`, [u.id]);
   await c.query(`UPDATE password_resets SET used_at=now() WHERE user_id=$1 AND used_at IS NULL`, [u.id]);
   if (u.full_name && u.full_name.length >= 3) {
     await c.query(`UPDATE notifications SET body=replace(body, $1, $2), title=replace(title, $1, $2) WHERE body LIKE '%'||$1||'%' OR title LIKE '%'||$1||'%'`, [u.full_name, label]);

@@ -807,6 +807,12 @@ This guide describes Marvel SMS version 3.14 (December 2026). Screens may change
 - System → Commands: update database structure (needs the PIN), run daily jobs, send due spot checks, re-read unread receipts, clear sign-in lockouts, send a test notification, download a backup.
 - System → Database: browse and search every table; edit records in safe tables (each save needs the developer's 4-digit PIN; the CEO is told and it goes in the audit trail). Money, audit, sign-in, attendance, exam and certificate records are view-only. A read-only SQL query box can't change anything and can't read password hashes or other secrets.
 
+### Daily reports and reviews (v3.22)
+- Admins, receptionists and instructors write a daily report from the card on their Home page or from Daily report in the menu: how the day was, what they achieved, challenges, and a plan for the next day. One report per day; today's and yesterday's can be written or changed. Reports written offline are sent when the connection returns.
+- The CEO reads them in Daily reports, one day at a time, with a list of who has not sent one. The CEO is notified when a report arrives.
+- Students can leave a review at any time from Reviews in the menu: what it is about (the school, their instructor, lessons, the car, the office, the app), 1 to 5 stars and a comment. Reviews carry the student's name and can't be changed after sending.
+- The CEO reads all reviews in Reviews, with the average rating, and is notified of each one. Other staff don't see daily reports or reviews.
+
 ### The assistant
 - The assistant (the chat button) can answer questions about the app, look things up and do things for the signed-in person, with exactly the same permissions they have. Anything that changes data is shown first and only happens when they tap "Do it".
 - Tap the sparkles button at the bottom right of any screen and type what you need in your own words, for example "turn on notifications", "I need an enrolment link for Church group, 14 days", "how much do I owe?" or "how do I confirm a payment?". Typos and Pidgin are fine.

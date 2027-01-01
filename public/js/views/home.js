@@ -95,6 +95,9 @@ function clockCard(att) {
     <div><b>Attendance</b><div class="small muted">${status}</div></div></div>
     ${!att ? html`<button class="btn sm primary" data-act="clockin">Clock in</button>` : !att.clock_out ? html`<button class="btn sm" data-act="clockout">Clock out</button>` : badge('completed', 'Done')}</div>`;
 }
+/** Today's report to the CEO: what they achieved and how the day went. */
+const reportCard = (sent) => (can('dailyreport.write') ? html`<div class="card row between"><div class="row">${icon('pen')}<div><b>Daily report</b><div class="small muted">${sent ? "Today's report is sent" : 'Tell the CEO how today went'}</div></div></div>
+  <a class="btn sm ${sent ? '' : 'primary'}" href="#/daily-reports">${sent ? 'View' : 'Write report'}</a></div>` : '');
 const stat = (label, value, { sub, ic, href, tone = '' } = {}) => html`<${raw(href ? 'a' : 'div')} class="stat ${tone}" ${href ? raw(`href="#${href}"`) : ''}>
   ${ic ? html`<span class="ico">${icon(ic, 'sm')}</span>` : ''}<div class="lbl">${label}</div><div class="val">${value}</div>${sub ? html`<div class="sub">${sub}</div>` : ''}</${raw(href ? 'a' : 'div')}>`;
 function lessonRow(t, { showStudent = true, showInstructor = false, action } = {}) {
@@ -199,7 +202,7 @@ const shownNotices = new Set();
 function instructor(ctx, d) {
   ctx.el.innerHTML = String(html`<div class="stack">
     <div class="page-head" style="margin-bottom:0"><div><p class="muted" style="margin:0">${greet()},</p><h1>${first(S.me.full_name)}</h1></div></div>
-    ${installCard()}${clockCard(d.attendance)}${enrolCard()}
+    ${installCard()}${clockCard(d.attendance)}${reportCard(d.report_sent)}${enrolCard()}
     <div class="grid g3">
       ${stat("Today's lessons", d.today.length, { ic: 'calendar', href: '/sessions' })}
       ${stat('This week', `${d.week.done} done`, { sub: `${d.week.upcoming} upcoming`, ic: 'check2' })}
@@ -222,7 +225,7 @@ function instructor(ctx, d) {
 function receptionist(ctx, d) {
   ctx.el.innerHTML = String(html`<div class="stack">
     <div class="page-head" style="margin-bottom:0"><div><p class="muted" style="margin:0">${greet()},</p><h1>${first(S.me.full_name)}</h1></div></div>
-    ${installCard()}${clockCard(d.attendance)}${enrolCard()}
+    ${installCard()}${clockCard(d.attendance)}${reportCard(d.report_sent)}${enrolCard()}
     <div class="quick">
       <button class="btn lg primary" data-act="newStudent">${icon('plus')} New student</button>
       <button class="btn lg" data-act="recordPayment">${icon('wallet')} Record payment</button>
@@ -271,7 +274,7 @@ function opsStats(n) {
 function admin(ctx, d) {
   ctx.el.innerHTML = String(html`<div class="stack">
     <div class="page-head" style="margin-bottom:0"><div><p class="muted" style="margin:0">${greet()},</p><h1>${first(S.me.full_name)}</h1></div></div>
-    ${installCard()}${clockCard(d.attendance)}${enrolCard()}
+    ${installCard()}${clockCard(d.attendance)}${reportCard(d.report_sent)}${enrolCard()}
     <div class="quick">
       <button class="btn lg primary" data-act="newStudent">${icon('plus')} New student</button>
       <button class="btn lg" data-act="recordPayment">${icon('wallet')} Record payment</button>

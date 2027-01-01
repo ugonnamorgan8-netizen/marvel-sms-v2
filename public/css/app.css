@@ -799,3 +799,6 @@ select.input { text-overflow: ellipsis; }
 }
 .seg { scrollbar-width: none; }
 .seg::-webkit-scrollbar, .tabs::-webkit-scrollbar { display: none; }
+
+/* v3.22: daily reports and reviews (keep the line breaks people typed) */
+.fb-text { white-space: pre-wrap; overflow-wrap: anywhere; }

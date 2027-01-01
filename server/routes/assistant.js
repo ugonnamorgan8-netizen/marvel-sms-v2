@@ -48,7 +48,7 @@ const PAGES = [
   ['/pay', 'Pay fees / my payments', null, 'student'], ['/payments', 'Payments', 'payments.view'], ['/expenses', 'Expenses', 'expenses.record'],
   ['/cbt', 'CBT exams', null], ['/certificates', 'Certificates', 'certificates.manage'], ['/my-certificate', 'My certificate', null, 'student'],
   ['/certificates/design', 'Certificate design', 'certificates.design'], ['/enquiries', 'Registrations', 'enquiries.manage'],
-  ['/inbox', 'Notifications inbox', null], ['/reports', 'Reports', null], ['/approvals', 'Approvals', null],
+  ['/inbox', 'Notifications inbox', null], ['/reports', 'Reports', null], ['/daily-reports', 'Daily report (write mine)', 'dailyreport.write'], ['/daily-reports', 'Staff daily reports', 'dailyreport.view'], ['/reviews', 'Leave a review', 'reviews.write'], ['/reviews', 'Student reviews', 'reviews.view'], ['/approvals', 'Approvals', null],
   ['/oversight', 'Oversight', 'oversight.view'], ['/audit', 'Audit trail', 'audit.view'],
   ['/settings', 'Settings (?tab=school|bank|policy|courses|plan|prices|bankfeed|fleet)', ['settings.business', 'fleet.manage']],
   ['/system', 'System (?tab=health|tools|db|errors|logins|activity|accounts)', 'system.manage'],

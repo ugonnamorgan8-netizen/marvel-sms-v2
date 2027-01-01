@@ -72,7 +72,7 @@ const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString
 const QUEUEABLE = [
   /^\/sessions$/, /^\/sessions\/\d+\/(complete|confirm|cancel)$/, /^\/payments(\/submit)?$/, /^\/expenses$/,
   /^\/students$/, /^\/students\/\d+$/, /^\/charges$/, /^\/cbt\/attempts\/\d+\/answer$/, /^\/notifications(\/read)?$/,
-  /^\/auth\/profile$/, /^\/auth\/avatar$/,
+  /^\/auth\/profile$/, /^\/auth\/avatar$/, /^\/daily-reports$/, /^\/reviews$/,
 ];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 

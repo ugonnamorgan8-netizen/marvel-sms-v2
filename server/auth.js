@@ -66,6 +66,10 @@ const PERMS = {
   'fleet.manage':         ['ceo', 'admin'],
   'attendance.clock':     ['admin', 'receptionist', 'instructor'],
   'attendance.view':      ['ceo', 'admin'],
+  'dailyreport.write':    ['admin', 'receptionist', 'instructor'],
+  'dailyreport.view':     ['ceo'],
+  'reviews.write':        ['student'],
+  'reviews.view':         ['ceo'],
   'system.manage':        ['developer'],
   'accounts.delete':      ['developer', 'ceo'],
 };
