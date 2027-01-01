@@ -139,6 +139,29 @@ test('only the CEO confirms payments, until the CEO chooses someone; nobody can 
   await on(k.ids.cf1, false); assert.equal(await conf(c1, p2), 403); await on(k.ids.cf1, true); await ceo('PUT', '/staff/' + k.ids.cf1, { full_name: 'Fake cf1', role: 'instructor' }); await ceo('PUT', '/staff/' + k.ids.cf1, { full_name: 'Fake cf1', role: 'receptionist' }); assert.equal(await conf(await k.login('cf1'), p2), 403);
   assert.equal(await conf(ceo, p2), 200); assert.deepEqual((await k.q("SELECT action FROM audit_log WHERE action LIKE 'confirm_access%' AND entity_id=$1 ORDER BY id DESC LIMIT 2", [String(k.ids.cf1)])).map((r) => r.action), ['confirm_access.granted', 'confirm_access.removed']);
 });
+test('bank alert text pasted in by staff never confirms a payment by itself', async () => {
+  await k.add('im1', 'admin'); const im = await k.login('im1'); const s = await k.student('ims'); const b0 = await balance(s.id);
+  const paste = (c, text) => c('POST', '/bank-feed/import', { kind: 'alerts', text }); const last = async () => (await k.q('SELECT id FROM bank_alerts ORDER BY id DESC LIMIT 1'))[0].id;
+  const assign = (c, al) => c('POST', `/bank-feed/${al}/assign`, { student_id: s.id });
+  // Not chosen: a made-up alert or statement is kept but confirms nothing, before or after recording the matching payment.
+  assert.equal((await paste(im, sms('2,100.00', s.code))).d.matched, 0); const a1 = await last();
+  assert.equal((await im('POST', '/bank-feed/import', { kind: 'statement', text: `Date,Narration,Reference,Credit,Debit\n01/01/2027,TRF ${s.code},PASTE1,2200.00,\n` })).d.matched, 0); assert.notEqual(await last(), a1); assert.equal(await balance(s.id), b0);
+  for (const amount of [2100, 2200]) assert.equal((await im('POST', '/payments', { student_id: s.id, amount, method: 'transfer', paid_on: '2027-01-01', payer_name: 'x' })).s, 201);
+  assert.equal(await balance(s.id), b0, 'recorded after pasting'); assert.equal((await assign(im, a1)).s, 403);
+  // Chosen: still can't approve pasted text, a payment they recorded, or an amount above the limit this way.
+  await ceo('PUT', '/confirm-access/' + k.ids.im1, { allowed: true }); assert.equal((await assign(im, a1)).s, 403, 'pasted text');
+  await paste(im, sms('2,300.00', s.code)); assert.equal(await balance(s.id), b0, 'chosen person pasting');
+  const own = (await alert(sms('2,400.00', 'no id'))).d.id; await k.q("INSERT INTO payments (student_id,amount,method,paid_on,submitted_by,submitted_via) VALUES ($1,2400,'transfer','2027-01-01',$2,'staff')", [s.id, k.ids.im1]); assert.equal((await assign(im, own)).s, 403, 'own payment');
+  const big = (await alert(sms('200,001.00', 'no id'))).d.id; assert.equal((await assign(im, big)).s, 403, 'above the limit'); assert.equal(await balance(s.id), b0);
+  const ok = (await alert(sms('2,500.00', 'no id'))).d.id; assert.equal((await assign(im, ok)).s, 200); assert.equal(await balance(s.id), b0 - 2500);
+  // The CEO can do all of it.
+  assert.equal((await assign(ceo, a1)).s, 200); assert.equal(await balance(s.id), b0 - 4600);
+  assert.equal((await paste(ceo, sms('2,600.00', s.code))).d.matched, 1); assert.equal(await balance(s.id), b0 - 7200);
+  // With automatic confirmation switched off, a real alert that came in earlier waits for a person.
+  const late = (await alert(sms('2,700.00', 'no id'))).d.id; const set = (v) => k.q("UPDATE settings SET value = value || $1::jsonb WHERE key='bank_feed'", [JSON.stringify({ enabled: v })]);
+  assert.ok(late); await set(false);
+  try { await rec('POST', '/payments', { student_id: s.id, amount: 2700, method: 'transfer', paid_on: '2027-01-01', payer_name: 'x' }); assert.equal(await balance(s.id), b0 - 7200); } finally { await set(true); }
+});
 test('nothing above asked for a second database connection while holding one', () => {
   assert.deepEqual([...new Set(k.log.join('').split('\n').filter((l) => l.startsWith('SECOND CONNECTION')))], []);
 });

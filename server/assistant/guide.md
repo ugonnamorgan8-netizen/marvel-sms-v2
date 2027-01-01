@@ -518,7 +518,7 @@ Confirming
 
 - Only the CEO can confirm or reject payments, unless the CEO switches it on for an admin or receptionist under Staff → Who can confirm payments.
 
-- Open the payment, check it against the bank, then tap Confirm payment.
+- Open the payment, check it against the bank, then tap Confirm received.
 
 - A numbered receipt (PDF) is created and the student's balance updates.
 
@@ -538,9 +538,9 @@ The bank feed reads the school bank's own credit alerts, so payments are proven 
 
 - Set up (CEO): Settings → Bank feed. Turn on Confirm payments automatically from bank alerts. Optionally choose to confirm instantly when the Student ID matches, and list the allowed alert senders. Copy your bank feed key into the phone app or Gmail script that forwards alerts.
 
-- Import by hand: Payments → Bank feed → Import bank alerts or a statement, then paste the alert SMS or email text.
+- Import by hand: Payments → Bank feed → Import bank alerts or a statement, then paste the alert SMS or email text. Text pasted by staff never confirms a payment: it waits for the CEO.
 
-- Unmatched money: if an alert has no Student ID, tap it (“Who paid ₦…?”) and choose the student.
+- Unmatched money (CEO, and staff the CEO chooses): if an alert has no Student ID, tap it (“Who paid ₦…?”) and choose the student.
 
 - Reconcile (CEO): tick off payments against the bank with Mark as matched. Anything you can't find in the bank is a red flag.
 
@@ -765,7 +765,7 @@ I forgot my password.Use Forgot your password? on the sign-in page. Without an e
 
 My account is locked.Too many wrong passwords. Wait a few minutes, then try again carefully, or ask the office to reset it.
 
-I paid but it doesn't show.If you included your Student ID in the narration, wait a few minutes for the bank alert. Otherwise tap I've made a payment and upload your receipt; staff confirm it after checking the bank.
+I paid but it doesn't show.Open Payments, fill in I've made a payment and upload your receipt. If you already did, it's waiting for the school to check the bank and confirm it. Ask the office if it's taking long.
 
 I can't see the discount box when approving.Only the CEO and staff the CEO has allowed can give discounts. Ask the CEO to tick your name under Staff → Who can give discounts. Then sign out and in again.
 

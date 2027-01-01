@@ -278,7 +278,7 @@ async function importAlerts() {
     }),
     onSubmit: async (d, _f, close) => {
       const r = await post('/bank-feed/import', d, { noQueue: true });
-      const parts = [`${r.total} read`, r.matched && `${r.matched} confirmed`, r.unmatched && `${r.unmatched} need a student`, r.duplicate && `${r.duplicate} already had`, r.ignored && `${r.ignored} not credits`];
+      const parts = [`${r.total} read`, r.matched && `${r.matched} confirmed`, r.unmatched && `${r.unmatched} waiting to be checked`, r.duplicate && `${r.duplicate} already had`, r.ignored && `${r.ignored} not credits`];
       toast(parts.filter(Boolean).join(' · '), 'ok');
       if (r.not_on_statement) toast(`${r.not_on_statement} auto-confirmed payment(s) are NOT on this statement — check them now`, 'bad');
       close(true);

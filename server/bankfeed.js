@@ -8,6 +8,7 @@ const crypto = require('crypto');
 const db = require('./db');
 const audit = require('./audit');
 const { getSettings, notify } = require('./services');
+const { forbidden } = require('./util');
 
 const ngn = (n) => '₦' + Number(n || 0).toLocaleString('en-NG');
 
@@ -194,8 +195,10 @@ async function createBankPayment(c, studentId, alert) {
  * Try to match one unmatched credit alert to a student and confirm.
  * Order: Student ID in the narration → the student's pending report with that amount (else a new payment);
  * otherwise a unique pending report with the same amount and a matching payer name.
+ * Confirms by itself only for alerts from the live feed while it is on, or pasted in by the CEO (trusted). Text that
+ * staff paste in could be made up, so it waits, and only the CEO (by) can confirm it.
  */
-async function matchAlert(alertId, { studentId = null, by = null } = {}) {
+async function matchAlert(alertId, { studentId = null, by = null, trusted = false } = {}) {
   const s = await getSettings();
   const result = await db.tx(async (c) => {
     const a = await c.one(`SELECT * FROM bank_alerts WHERE id=$1 FOR UPDATE`, [alertId]);
@@ -217,9 +220,15 @@ async function matchAlert(alertId, { studentId = null, by = null } = {}) {
       if (pay) sid = pay.student_id;
     }
     if (!sid) return { matched: false };
-    if (!s.bank_feed.auto_confirm && !by) { // matched but the CEO wants a human to press confirm
-      await c.query(`UPDATE bank_alerts SET student_id=$2, note='Matched — waiting for staff confirmation (auto-confirm is off)', updated_at=now() WHERE id=$1`, [a.id, sid]);
+    const live = s.bank_feed.enabled && ['sms', 'email'].includes(a.source);
+    if (!by && !(s.bank_feed.auto_confirm && (live || trusted))) { // matched, but a person must press confirm
+      await c.query(`UPDATE bank_alerts SET student_id=$2, note='Matched — waiting for the CEO to confirm', updated_at=now() WHERE id=$1`, [a.id, sid]);
       return { matched: true, confirmed: false };
+    }
+    if (by && by.role !== 'ceo') { // the same limits as pressing Confirm on a payment
+      if (!['sms', 'email'].includes(a.source)) throw forbidden('This alert was pasted in by hand, so only the CEO can confirm it.');
+      if (pay && pay.submitted_by === by.id) throw forbidden('You recorded this payment, so someone else must confirm it.');
+      if (a.amount > (s.policy.large_payment_threshold || Infinity)) throw forbidden(`Payments above ${ngn(s.policy.large_payment_threshold)} must be confirmed by the CEO.`);
     }
     if (!pay) pay = await createBankPayment(c, sid, a);
     const r = await confirmFromAlert(c, pay, a);
@@ -305,7 +314,7 @@ async function ingest(parsed, meta) {
     await notify({ roles: ['receptionist', 'admin', 'ceo'] }, { title: 'Check this bank alert', body: 'A bank alert mentions more than one amount. Someone may be trying to make a small transfer look bigger. Compare it with the bank app before assigning it.', kind: 'alert', link: '#/payments?tab=bank' });
     return { id: row.id, status: 'unmatched', needs_check: true };
   }
-  const m = await matchAlert(row.id);
+  const m = await matchAlert(row.id, { trusted: meta.trusted === true });
   if (!m?.matched) {
     await notify({ roles: ['receptionist', 'admin'] }, { title: 'Payment needs a student', body: `${ngn(row.amount)} arrived${row.payer ? ' from ' + row.payer : ''} without a Student ID. Assign it to the right student.`, kind: 'payment', link: '#/payments?tab=bank' });
   }

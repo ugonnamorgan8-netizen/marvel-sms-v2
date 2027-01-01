@@ -119,7 +119,7 @@ router.post('/bank-feed/import', requirePerm('bankfeed.import'), h(async (req, r
   if (!items.length) throw bad(kind === 'statement' ? 'No transactions found. Export the statement as CSV with a header row.' : 'No alerts found');
   const tally = { total: items.length, matched: 0, unmatched: 0, duplicate: 0, ignored: 0, rejected: 0 };
   for (const p of items) {
-    const r = await bf.ingest(p, { source: kind === 'statement' ? 'statement' : 'manual', sender: `import:${req.user.username}`, ip: ipOf(req), raw: p.text });
+    const r = await bf.ingest(p, { source: kind === 'statement' ? 'statement' : 'manual', sender: `import:${req.user.username}`, ip: ipOf(req), raw: p.text, trusted: req.user.role === 'ceo' });
     const k = r.duplicate ? 'duplicate' : r.status;
     tally[k] = (tally[k] || 0) + 1;
   }
