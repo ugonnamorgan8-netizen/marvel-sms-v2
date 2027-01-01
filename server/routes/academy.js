@@ -254,7 +254,7 @@ router.post('/certificates/compile', requirePerm('certificates.manage'), h(async
   const ids = (Array.isArray(req.body.student_ids) ? req.body.student_ids : []).map((x) => id(x));
   if (!ids.length) throw bad('Select at least one student');
   const made = await db.tx(async (c) => {
-    const list = await studentSummaries('u.id = ANY($1)', [ids]);
+    const list = await studentSummaries('u.id = ANY($1)', [ids], c);
     const out = [];
     for (const s of list) {
       const el = eligibility(s);
@@ -297,7 +297,7 @@ router.post('/certificates/:id/approve', requirePerm('certificates.approve'), h(
     if (cur.status !== 'pending') throw bad('This certificate has already been approved');
     if (cur.compiled_by === req.user.id && req.user.role !== 'ceo') throw forbidden('You compiled this certificate, so another staff member must approve it');
     // A payment may have been cancelled, or a lesson disputed, since the certificate was prepared. Only the CEO may approve it anyway.
-    const [st] = await studentSummaries('u.id = $1', [cur.student_id]);
+    const [st] = await studentSummaries('u.id = $1', [cur.student_id], c);
     const el = st ? eligibility(st) : { eligible: false, reasons: ['Student account not found'] };
     if (!el.eligible && req.user.role !== 'ceo') throw bad(`This certificate can't be approved now: ${el.reasons.join(', ')}. Only the CEO can approve it anyway.`);
     const r = await c.one(`UPDATE certificates SET status='approved', approved_by=$2, approved_at=now() WHERE id=$1 RETURNING *`, [cid, req.user.id]);

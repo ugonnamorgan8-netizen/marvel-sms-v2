@@ -97,3 +97,27 @@ test('a rejected or cancelled payment leaves the full fee owing', async () => {
   const s = await k.student('ref1'); const p = (await rec('POST', '/payments', { student_id: s.id, amount: 20000, method: 'cash', paid_on: '2027-01-01' })).d; await admin('POST', `/payments/${p.id}/confirm`, {}); await ceo('POST', `/payments/${p.id}/void`, { reason: 'refunded' });
   assert.equal(await balance(s.id), Number(k.course.fee)); assert.equal((await rec2('POST', `/payments/${p.id}/confirm`, {})).s, 400);
 });
+test('the CEO sees the right income for this and last month, quarter and year, and nobody else gets it', async () => {
+  const s = await k.student('rev1'); const keys = ['month', 'quarter', 'year']; const read = async () => { const d = (await ceo('GET', '/dashboard')).d; return { ...Object.fromEntries(keys.flatMap((p) => [['last_' + p, Number(d.money['revenue_last_' + p])], ...(p === 'month' ? [] : [[p, Number(d.money['revenue_' + p])]])])), month: Number(d.n.revenue_month) }; };
+  const b = await read(); const spots = { now: [`date_trunc('month', d)`, 1000], m1: [`date_trunc('month', d) - interval '1 day'`, 20000], q1: [`date_trunc('quarter', d) - interval '1 day'`, 300000], y1: [`date_trunc('year', d) - interval '200 days'`, 4000000], old: [`date_trunc('year', d) - interval '400 days'`, 50000000] };
+  for (const [e, amount] of Object.values(spots)) await k.q(`INSERT INTO payments (student_id, amount, method, status, paid_on, payer_name, submitted_via) SELECT $1, $2, 'cash', 'confirmed', (${e})::date, 'x', 'staff' FROM (SELECT (now() AT TIME ZONE 'Africa/Lagos')::date AS d) t`, [s.id, amount]);
+  await k.q(`INSERT INTO payments (student_id, amount, method, status, paid_on, payer_name, submitted_via) VALUES ($1, 7, 'cash', 'pending', (now() AT TIME ZONE 'Africa/Lagos')::date, 'x', 'staff')`, [s.id]);
+  const a = await read(); const want = (await k.q(`WITH t AS (SELECT (now() AT TIME ZONE 'Africa/Lagos')::date AS d), p AS (SELECT amount, paid_on FROM payments WHERE student_id=$1 AND status='confirmed')
+    SELECT ${keys.map((x, i) => `sum(amount) FILTER (WHERE to_char(paid_on, '${['YYYY-MM', 'YYYY-Q', 'YYYY'][i]}') = to_char(d, '${['YYYY-MM', 'YYYY-Q', 'YYYY'][i]}')) AS ${x}, coalesce(sum(amount) FILTER (WHERE to_char(paid_on, '${['YYYY-MM', 'YYYY-Q', 'YYYY'][i]}') = to_char(d - interval '${['1 month', '3 months', '1 year'][i]}', '${['YYYY-MM', 'YYYY-Q', 'YYYY'][i]}')), 0) AS last_${x}`)} FROM p, t`, [s.id]))[0];
+  for (const x of Object.keys(want)) assert.equal(a[x] - b[x], Number(want[x]), x);
+  for (const c of [rec, admin, a0()]) assert.ok(!/revenue_(last_)?(quarter|year)/.test((await c('GET', '/dashboard')).text));
+});
+function a0() { return a; }
+test('many people approving certificates at the same moment does not jam the server', async () => {
+  const ids = []; for (let i = 0; i < 12; i++) { const s = await k.student('jam' + i); ids.push((await k.q(`INSERT INTO certificates (student_id, certificate_no, name_on_certificate, status, compiled_by) VALUES ($1,$2,'Fake','pending',$3) RETURNING id`, [s.id, 'JAM-' + i, k.ids.rec2]))[0].id); }
+  const t = Date.now(); const rs = await Promise.all(ids.map((i) => admin('POST', `/certificates/${i}/approve`, {}))); assert.deepEqual([...new Set(rs.map((r) => r.s))], [400]); assert.ok(Date.now() - t < 5000, 'took ' + (Date.now() - t) + ' ms');
+});
+test('many payments recorded and confirmed at the same moment do not jam the server', async () => {
+  const s = []; for (let i = 0; i < 12; i++) s.push(await k.student('busy' + i)); let t = Date.now();
+  const made = await Promise.all(s.map((x) => rec('POST', '/payments', { student_id: x.id, amount: 1000, method: 'transfer', paid_on: '2027-01-01', payer_name: 'Busy' }))); assert.deepEqual([...new Set(made.map((r) => r.s))], [201]);
+  const done = await Promise.all(made.map((r) => ceo('POST', `/payments/${r.d.id}/confirm`, {}))); assert.deepEqual([...new Set(done.map((r) => r.s))], [200]); assert.ok(Date.now() - t < 8000, 'took ' + (Date.now() - t) + ' ms');
+  assert.equal(new Set(done.map((r) => r.d.receipt_no)).size, 12); for (const x of s) assert.equal(await balance(x.id), Number(k.course.fee) - 1000);
+});
+test('nothing above asked for a second database connection while holding one', () => {
+  assert.deepEqual([...new Set(k.log.join('').split('\n').filter((l) => l.startsWith('SECOND CONNECTION')))], []);
+});

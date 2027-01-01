@@ -235,7 +235,7 @@ module.exports = [
   { id: 'k_auto_signout', label: 'Why was I signed out?', q: ['why was i signed out', 'it signed me out by itself', 'app keeps logging me out', 'automatic sign out', 'session timeout', 'my session ended'],
     a: 'To keep your account safe, the app signs you out after **5 minutes away** from it, or after **15 minutes** open without being touched. Just sign in again. Your phone notifications keep coming.' },
   { id: 'k_lost_phone', label: 'I lost my phone', q: ['lost my phone', 'sign out everywhere', 'someone used my account', 'phone stolen', 'log out other devices', 'someone is using my account', 'my account was hacked'],
-    a: { text: 'Open **My profile → Sign out everywhere**, then change your password. Staff can also sign you out everywhere from your account page.', open: '/profile' } },
+    a: { text: 'Open **My profile → Sign out of all devices**, then change your password. Staff can also sign you out everywhere from your account page.', open: '/profile' } },
   { id: 'k_passport', label: 'Upload my passport photo', who: role('student'), q: ['upload passport photo', 'passport photograph', 'where do i upload my passport', 'add my photo for licence'],
     a: { text: 'Upload it from your **Home** page (the passport reminder card). You don\'t need it to register.', open: '/' } },
   { id: 'k_notif_trouble', label: "Notifications aren't working", q: ['not getting notifications', 'notifications not working', 'no notifications on iphone', 'not receiving alerts', 'push not working'],

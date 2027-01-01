@@ -183,6 +183,13 @@ a.stat:hover { border-color: var(--brand); }
 .stat.alert { border-color: color-mix(in srgb, var(--bad) 40%, var(--border)); }
 .stat.alert .val { color: var(--bad); }
 .stat .ico { position: absolute; right: 12px; top: 12px; width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; background: var(--surface-2); color: var(--muted); }
+.rev-last { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; margin-top: 6px; }
+.rev-last span, .rev-last em { font-size: 12.5px; font-style: normal; color: rgba(255, 255, 255, .75); }
+.rev-last b { font-size: 21px; font-weight: 760; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.rev-more { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; margin-top: 12px; padding-top: 12px; border-top: 1px solid rgba(255, 255, 255, .15); }
+.rev-more span { display: block; font-size: 12px; color: rgba(255, 255, 255, .7); }
+.rev-more b { font-size: 16px; font-variant-numeric: tabular-nums; }
+.rev-more strong { color: #fff; }
 .stat.hero .ico { background: rgba(255, 255, 255, .1); color: #fff; }
 
 .hero-card {
@@ -266,6 +273,10 @@ a.item:hover, .item.click:hover { background: var(--surface-2); cursor: pointer;
 .field { display: flex; flex-direction: column; gap: 6px; }
 .field > span { font-size: 13px; font-weight: 600; color: var(--text); }
 .field > span i { color: var(--bad); font-style: normal; }
+.pwbox { position: relative; }
+input::-ms-reveal { display: none; } /* Edge adds its own eye next to ours */
+.pwbox .input { width: 100%; padding-right: 50px; }
+.pwbox .peek { position: absolute; right: 2px; top: 50%; transform: translateY(-50%); width: 44px; height: 44px; border: 0; background: none; color: var(--muted); border-radius: 12px; cursor: pointer; display: grid; place-items: center; }
 .field small { color: var(--muted); font-size: 12px; }
 .input, select.input, textarea.input {
   width: 100%; height: 44px; padding: 0 13px; border-radius: 12px; border: 1px solid var(--border); background: var(--surface);

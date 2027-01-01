@@ -27,7 +27,7 @@ async function addDiscount(c, req, { student_id, amount, applies_to = 'training'
             COALESCE(-sum(amount) FILTER (WHERE kind='discount' AND status IN ('active','pending_approval') AND COALESCE(applies_to,'training') = $3), 0) AS given
        FROM charges WHERE student_id=$1`, [student_id, kinds, target]);
   let price = Number(sums.price);
-  if (target === 'license' && !price) price = Number(((await getSettings()).price_list || []).find((p) => p.kind === 'license')?.amount || 0);
+  if (target === 'license' && !price) price = Number(((await getSettings(c)).price_list || []).find((p) => p.kind === 'license')?.amount || 0);
   const room = Math.max(0, price - Number(sums.given));
   if (!price) throw bad(target === 'training' ? 'This student has no course fee to discount' : 'There is no licence fee to discount yet');
   if (amt > room) throw bad(`The discount can't be more than ${ngn(room)} (what is left of the ${target === 'training' ? 'course fee' : 'licence fee'})`);

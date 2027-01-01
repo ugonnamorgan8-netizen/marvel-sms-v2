@@ -36,9 +36,10 @@ const DEFAULT_SETTINGS = {
 
 let cache = null;
 let cacheAt = 0;
-async function getSettings() {
+/** Inside db.tx, pass its client: asking for a second connection while holding one can jam the server when it is busy. */
+async function getSettings(client = db) {
   if (cache && Date.now() - cacheAt < 30_000) return cache;
-  const rows = await db.many('SELECT key, value FROM settings');
+  const rows = await client.many('SELECT key, value FROM settings');
   const out = JSON.parse(JSON.stringify(DEFAULT_SETTINGS));
   for (const r of rows) {
     out[r.key] = Array.isArray(r.value) ? r.value : { ...(out[r.key] || {}), ...r.value };
@@ -76,8 +77,8 @@ async function notify(to, { title, body, kind = 'info', link = null, by = null }
 }
 
 /** Progress + balance snapshot for one or many students. */
-async function studentSummaries(whereSql = 'TRUE', params = []) {
-  return db.many(
+async function studentSummaries(whereSql = 'TRUE', params = [], client = db) { // inside db.tx, pass its client
+  return client.many(
     `SELECT u.id, u.full_name, u.username, u.phone, u.email, u.status, u.last_seen_at, u.created_at, u.is_test,
             CASE WHEN u.avatar_upload_id IS NOT NULL THEN 'up:' || u.avatar_upload_id ELSE u.avatar_preset END AS avatar,
             sp.student_code, sp.certificate_name, sp.training_status, sp.start_date, sp.expected_end_date,

@@ -178,7 +178,7 @@ async function confirmFromAlert(c, payment, alert) {
 }
 
 async function createBankPayment(c, studentId, alert) {
-  const s = await getSettings();
+  const s = await getSettings(c);
   const flags = [];
   if (alert.amount > (s.policy.large_payment_threshold || Infinity)) flags.push('large');
   const bal = await c.one(`SELECT balance FROM student_balances WHERE student_id=$1`, [studentId]);

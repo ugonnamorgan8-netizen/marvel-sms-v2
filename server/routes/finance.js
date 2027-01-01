@@ -10,7 +10,7 @@ const { assertStudentAccess } = require('./people');
 const { h, str, num, money, oneOf, date, id, bad, forbidden, notFound } = require('../util');
 
 const ngn = (n) => '₦' + Number(n || 0).toLocaleString('en-NG');
-const today = async () => (await db.one(`SELECT (now() AT TIME ZONE $1)::date AS d, to_char(now() AT TIME ZONE $1, 'HH24:MI') AS t`, [db.TZ]));
+const today = async (c) => (await c.one(`SELECT (now() AT TIME ZONE $1)::date AS d, to_char(now() AT TIME ZONE $1, 'HH24:MI') AS t`, [db.TZ]));
 
 // ───────────────────────── Uploads (receipts / proofs) ─────────────────────────
 const MIME = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'];
@@ -140,9 +140,9 @@ router.post('/charges/:id/void', requirePerm('charges.manage'), h(async (req, re
 
 // ───────────────────────── Payments ─────────────────────────
 async function computeFlags(c, { student_id, amount, method, paid_on, bank_reference, proof_id }, excludeId = 0) {
-  const s = await getSettings();
+  const s = await getSettings(c);
   const flags = [];
-  const t = await today();
+  const t = await today(c);
   if (method === 'cash') flags.push('cash');
   if (method !== 'cash' && !proof_id) flags.push('no_proof');
   if (amount > (s.policy.large_payment_threshold || Infinity)) flags.push('large');
@@ -396,7 +396,7 @@ router.post('/payments/:id/confirm', requirePerm('payments.confirm'), h(async (r
     if (p.amount > (s.policy.large_payment_threshold || Infinity) && req.user.role !== 'ceo') {
       throw forbidden(`Payments above ${ngn(s.policy.large_payment_threshold)} must be confirmed by the CEO.`);
     }
-    const t = await today();
+    const t = await today(c);
     const flags = [...p.flags];
     if ((t.t < s.policy.work_start || t.t > s.policy.work_end) && !flags.includes('after_hours')) flags.push('after_hours');
     const seq = (await c.one(`SELECT nextval('receipt_no_seq') AS n`)).n;

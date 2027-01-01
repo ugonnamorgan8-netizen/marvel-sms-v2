@@ -325,6 +325,28 @@ export async function busy(btn, fn) {
 }
 
 // ───── Form fields ─────
+/**
+ * The eye button in password boxes. While a password is visible the browser treats it as ordinary text, so spell-checkers
+ * (some send text to a server) and auto-correct are switched off, and it is covered again when the form is sent or the
+ * app goes out of view (so it isn't in the phone's recent-apps picture).
+ */
+export const PW_SAFE = 'spellcheck="false" autocapitalize="off" autocorrect="off" data-gramm="false"';
+export const peekBtn = () => html`<button type="button" class="peek" aria-label="Show password" aria-pressed="false">${icon('eye')}</button>`;
+function peek(btn, show) {
+  const input = btn.parentElement.querySelector('input');
+  if (!input) return;
+  input.type = show ? 'text' : 'password';
+  btn.setAttribute('aria-pressed', String(show));
+  btn.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+  btn.innerHTML = String(icon(show ? 'eyeoff' : 'eye'));
+}
+const coverPasswords = (root) => root.querySelectorAll('.peek[aria-pressed="true"]').forEach((b) => peek(b, false));
+document.addEventListener('pointerdown', (e) => { if (e.target.closest?.('.peek')) e.preventDefault(); }); // keep the keyboard open
+document.addEventListener('click', (e) => { const b = e.target.closest?.('.peek'); if (b) { e.preventDefault(); peek(b, b.getAttribute('aria-pressed') !== 'true'); } });
+document.addEventListener('submit', (e) => coverPasswords(e.target), true);
+document.addEventListener('visibilitychange', () => { if (document.hidden) coverPasswords(document); });
+addEventListener('pagehide', () => coverPasswords(document));
+
 export function field(label, name, o = {}) {
   const { type = 'text', value = '', required, options, hint, placeholder, rows, min, max, step, readonly, attrs = '', full } = o;
   const req = required ? raw(' required') : '';
@@ -339,6 +361,8 @@ export function field(label, name, o = {}) {
     control = html`<textarea class="input" name="${name}" rows="${rows || 3}" placeholder="${placeholder || ''}"${req}${extra}>${value ?? ''}</textarea>`;
   } else if (type === 'checkbox') {
     return html`<label class="check" ${full ? raw('style="grid-column:1/-1"') : ''}><input type="checkbox" name="${name}" ${value ? raw('checked') : ''}${extra}> ${label}</label>`;
+  } else if (type === 'password' && !attrs.includes('inputmode="numeric"')) { // PINs stay hidden
+    control = html`<div class="pwbox"><input class="input" type="password" name="${name}" placeholder="${placeholder || ''}" ${raw(PW_SAFE)}${req}${extra}>${peekBtn()}</div>`;
   } else {
     control = html`<input class="input" type="${type}" name="${name}" value="${value ?? ''}" placeholder="${placeholder || ''}"${req}${extra}>`;
   }

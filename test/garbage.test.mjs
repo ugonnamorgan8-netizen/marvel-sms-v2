@@ -66,3 +66,6 @@ test('a tiny file that unpacks into a gigantic picture is not opened by the rece
   const webp = (w, h) => { const b = Buffer.alloc(40); b.write('RIFF', 0); b.write('WEBPVP8X', 8); b.writeUIntLE(w - 1, 24, 3); b.writeUIntLE(h - 1, 27, 3); return b; };
   for (const [mime, f] of [['png', png], ['jpeg', jpg], ['webp', webp]]) { assert.equal(pixels(f(1080, 2400)), 1080 * 2400, mime); assert.ok(pixels(f(12000, 12000)) > MAX_PIXELS); const t = Date.now(); assert.equal(await readAmount(f(12000, 12000), 'image/' + mime), null); assert.ok(Date.now() - t < 500, mime); }
 });
+test('nothing above asked for a second database connection while holding one', () => {
+  assert.deepEqual([...new Set(k.log.join('').split('\n').filter((l) => l.startsWith('SECOND CONNECTION')))], []);
+});

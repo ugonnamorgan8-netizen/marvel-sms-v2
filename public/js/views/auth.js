@@ -1,4 +1,4 @@
-import { html, raw, icon, get, post, field, forms, toast, modal, naira } from '../core.js';
+import { html, raw, icon, get, post, field, forms, toast, modal, naira, peekBtn, PW_SAFE } from '../core.js';
 
 const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -63,9 +63,9 @@ export function loginView(app, { school, maintenance, onDone }) {
             <label for="lg-user">Username or Student ID</label>${icon('user')}
           </div>
           <div class="float in">
-            <input id="lg-pass" name="password" type="password" required placeholder=" " autocomplete="current-password" aria-describedby="lg-err">
+            <input id="lg-pass" name="password" type="password" required placeholder=" " autocomplete="current-password" ${raw(PW_SAFE)} aria-describedby="lg-err">
             <label for="lg-pass">Password</label>${icon('lock')}
-            <button type="button" class="peek" id="peek" aria-label="Show password" aria-pressed="false">${icon('eye')}</button>
+            ${peekBtn()}
           </div>
           <p class="login-err" id="lg-err" role="alert" aria-live="assertive"></p>
           <button class="btn primary lg block morph in" type="submit"><span class="lbl">Sign in</span>${icon('arrowright')}</button>
@@ -94,14 +94,6 @@ export function loginView(app, { school, maintenance, onDone }) {
   }, 3800);
 
   const pass = app.querySelector('#lg-pass');
-  app.querySelector('#peek').onclick = (e) => {
-    const show = pass.type === 'password';
-    pass.type = show ? 'text' : 'password';
-    const b = e.currentTarget;
-    b.setAttribute('aria-pressed', String(show));
-    b.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
-    b.innerHTML = String(icon(show ? 'eyeoff' : 'eye'));
-  };
   app.querySelector('[data-apply]').onclick = () => applyForm(school);
   app.querySelector('[data-forgot]').onclick = () => forgotForm(app.querySelector('#lg-user').value.trim());
 

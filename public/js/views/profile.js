@@ -12,7 +12,7 @@ export async function profile(ctx) {
       <button class="avatar-edit" data-act="avatar" aria-label="Change profile picture">${avatar(me, 'xl')}<span class="avatar-cam">${icon('camera', 'sm')}</span></button>
       <div class="grow"><h1 style="font-size:20px">${me.full_name}</h1>
       <div class="small muted">${me.role_label} · @${me.username}${me.student ? ' · ' + me.student.student_code : ''}</div>
-      <button class="btn sm" style="margin-top:10px" data-act="avatar">${icon('camera', 'sm')} Change picture</button></div></div>
+      <div class="row wrap" style="gap:8px;margin-top:10px"><button class="btn sm" data-act="avatar">${icon('camera', 'sm')} Change picture</button><button class="btn sm" data-act="logout">${icon('logout', 'sm')} Sign out</button></div></div></div>
     ${me.student ? html`<div class="callout small">${icon('award')}<div>Your certificate name: <b>${me.student.certificate_name}</b>. If it's spelt wrong, tell the office before your certificate is approved.</div></div>` : ''}
     <form class="card form" data-form="profile"><h3>Contact details</h3>
       <div class="two">${field('Phone', 'phone', { type: 'tel', value: me.phone })}${field('Email', 'email', { type: 'email', value: me.email })}</div>
@@ -27,12 +27,12 @@ export async function profile(ctx) {
         : html`<p class="small muted">To install: in Chrome, open the three-dot menu and choose <b>Install app</b> / <b>Add to Home screen</b>. On iPhone, tap Share, then <b>Add to Home Screen</b>.</p>`}
       <div><button class="btn sm" data-act="tour">${icon('signpost', 'sm')} Take the tour again</button></div></div>
     <div class="card stack" id="pushcard"><h3>Phone notifications</h3><p class="small muted">Checking this device…</p></div>
-    <form class="card form" data-form="pw"><h3>Change password</h3>
+    <div class="card stack"><h3>Password and security</h3>
+      <div class="row wrap"><button class="btn" data-act="pwopen" aria-expanded="false" aria-controls="pwform">${icon('lock', 'sm')} Change password</button><button class="btn danger" data-act="logoutall">Sign out of all devices</button></div>
+    <form class="form hide" id="pwform" data-form="pw">
       ${field('Current password', 'current', { type: 'password', required: true, attrs: 'autocomplete="current-password"' })}
       <div class="two">${field('New password', 'next', { type: 'password', required: true, attrs: 'autocomplete="new-password" minlength="8"' })}${field('Confirm', 'confirm', { type: 'password', required: true, attrs: 'autocomplete="new-password"' })}</div>
-      <p class="small muted">Changing your password signs you out on all other devices.</p><button class="btn" type="submit">Update password</button></form>
-    <div class="card stack"><h3>Sessions</h3>
-      <div class="row wrap"><button class="btn" data-act="logout">${icon('logout')} Sign out</button><button class="btn danger" data-act="logoutall">Sign out of all devices</button></div></div>
+      <p class="small muted">Changing your password signs you out on all other devices.</p><button class="btn primary" type="submit">Update password</button></form></div>
   </div>`);
   forms(ctx.el, {
     profile: async (d) => {
@@ -44,9 +44,15 @@ export async function profile(ctx) {
     pw: async (d, f) => {
       if (d.next !== d.confirm) throw new Error('New passwords do not match');
       await post('/auth/change-password', { current: d.current, next: d.next });
-      f.reset(); toast('Password changed', 'ok');
+      showPwForm(false); toast('Password changed', 'ok');
     },
   });
+  const showPwForm = (on) => {
+    const f = ctx.el.querySelector('#pwform');
+    f.reset(); f.classList.toggle('hide', !on);
+    ctx.el.querySelector('[data-act=pwopen]').setAttribute('aria-expanded', String(on));
+    if (on) f.elements.current.focus();
+  };
   // The password box appears only when the email address is different (a disabled box is neither required nor sent).
   const contact = ctx.el.querySelector('[data-form=profile]');
   const askPassword = () => {
@@ -87,6 +93,7 @@ export async function profile(ctx) {
     avatar: async () => { if (await avatarPicker()) ctx.reload(); },
     theme: (t) => { localStorage.setItem('theme', t.dataset.t); applyTheme(); ctx.reload(); },
     install: async () => { S.installEvt.prompt(); await S.installEvt.userChoice; S.installEvt = null; ctx.reload(); },
+    pwopen: (t) => showPwForm(t.getAttribute('aria-expanded') !== 'true'),
     logout: () => logout(),
     logoutall: async () => { if (await confirmBox('Sign out everywhere?', 'You will be signed out on every phone and computer, including this one.')) { await post('/auth/logout-all'); logout(); } },
   });

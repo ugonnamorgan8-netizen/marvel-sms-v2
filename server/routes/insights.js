@@ -122,6 +122,8 @@ async function ceo(u) {
     opsNumbers(),
     db.one(`SELECT
         (SELECT COALESCE(sum(amount),0) FROM real_payments WHERE status='confirmed' AND date_trunc('month', paid_on) = date_trunc('month', ${TODAY}) - interval '1 month') AS revenue_last_month,
+        ${[['quarter', '3 months'], ['year', '1 year']].map(([p, back]) => `(SELECT COALESCE(sum(amount),0) FROM real_payments WHERE status='confirmed' AND date_trunc('${p}', paid_on) = date_trunc('${p}', ${TODAY})) AS revenue_${p},
+        (SELECT COALESCE(sum(amount),0) FROM real_payments WHERE status='confirmed' AND date_trunc('${p}', paid_on) = date_trunc('${p}', ${TODAY}) - interval '${back}') AS revenue_last_${p},`).join('\n        ')}
         (SELECT COALESCE(sum(amount),0) FROM real_expenses WHERE status='approved' AND date_trunc('month', spent_on) = date_trunc('month', ${TODAY})) AS expenses_month,
         (SELECT COALESCE(sum(amount),0) FROM real_payments WHERE status='confirmed' AND reconciled_at IS NULL) AS unreconciled_total,
         (SELECT count(*) FROM real_payments WHERE status='confirmed' AND reconciled_at IS NULL) AS unreconciled_count,
