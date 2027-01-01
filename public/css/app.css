@@ -186,6 +186,9 @@ a.stat:hover { border-color: var(--brand); }
 .rev-last { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; margin-top: 6px; }
 .rev-last span, .rev-last em { font-size: 12.5px; font-style: normal; color: rgba(255, 255, 255, .75); }
 .rev-last b { font-size: 21px; font-weight: 760; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.rev-toggle { margin-left: auto; align-self: center; width: 44px; height: 44px; margin-block: -10px; margin-right: -8px; border: 0; border-radius: 12px; background: none; color: #fff; cursor: pointer; display: grid; place-items: center; }
+.rev-toggle svg { transform: rotate(90deg); transition: transform .2s; }
+.rev-toggle[aria-expanded="true"] svg { transform: rotate(-90deg); }
 .rev-more { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; margin-top: 12px; padding-top: 12px; border-top: 1px solid rgba(255, 255, 255, .15); }
 .rev-more span { display: block; font-size: 12px; color: rgba(255, 255, 255, .7); }
 .rev-more b { font-size: 16px; font-variant-numeric: tabular-nums; }

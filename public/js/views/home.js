@@ -289,6 +289,7 @@ function admin(ctx, d) {
 }
 
 // ═════════ CEO ═════════
+let revOpen = false; // closed when the app opens; kept while the page refreshes itself with new payments
 function ceo(ctx, d) {
   const { n, money } = d;
   const change = money.revenue_last_month ? Math.round(((n.revenue_month - money.revenue_last_month) / money.revenue_last_month) * 100) : null;
@@ -307,9 +308,10 @@ function ceo(ctx, d) {
     ${needs('approvals', 'check2', [['approvals', 'approval']])}
     <div class="grid md-g2">
       <div class="stat hero"><span class="ico">${icon('wallet', 'sm')}</span><div class="lbl">Revenue this month</div><div class="val" style="font-size:30px">${naira(n.revenue_month)}</div>
-        <div class="rev-last"><span>Last month</span><b>${naira(money.revenue_last_month)}</b>${change == null ? '' : html`<em>${change >= 0 ? '▲' : '▼'} ${Math.abs(change)}%</em>`}</div>
-        ${money.revenue_year == null ? '' : html`<div class="rev-more">${[['quarter', 'This quarter', 'Last quarter'], ['year', 'This year', 'Last year']].map(([k, now, before]) => html`<div><span>${now}</span><b>${naira(money['revenue_' + k])}</b><span>${before} <strong>${naira(money['revenue_last_' + k])}</strong></span></div>`)}</div>`}
-        <div class="sub" style="margin-top:8px">Expenses ${naira(money.expenses_month)} · Net <b style="color:#fff">${naira(n.revenue_month - money.expenses_month)}</b></div></div>
+        <div class="rev-last"><span>Last month</span><b>${naira(money.revenue_last_month)}</b>${change == null ? '' : html`<em>${change >= 0 ? '▲' : '▼'} ${Math.abs(change)}%</em>`}
+          <button type="button" class="rev-toggle" data-act="revmore" aria-expanded="${String(revOpen)}" aria-controls="rev-extra" aria-label="Quarter, year and expenses">${icon('chevron')}</button></div>
+        <div id="rev-extra" class="${revOpen ? '' : 'hide'}">${money.revenue_year == null ? '' : html`<div class="rev-more">${[['quarter', 'This quarter', 'Last quarter'], ['year', 'This year', 'Last year']].map(([k, now, before]) => html`<div><span>${now}</span><b>${naira(money['revenue_' + k])}</b><span>${before} <strong>${naira(money['revenue_last_' + k])}</strong></span></div>`)}</div>`}
+        <div class="sub" style="margin-top:8px">Expenses ${naira(money.expenses_month)} · Net <b style="color:#fff">${naira(n.revenue_month - money.expenses_month)}</b></div></div></div>
       <a class="stat ${money.unreconciled_count ? 'alert' : ''}" href="#/payments?unreconciled=1"><span class="ico">${icon('bank', 'sm')}</span><div class="lbl">Not yet matched to bank statement</div>
         <div class="val">${naira(money.unreconciled_total)}</div><div class="sub">${money.unreconciled_count} confirmed payment${money.unreconciled_count === 1 ? '' : 's'} — tick them off against your bank app</div></a>
     </div>
@@ -334,6 +336,7 @@ function ceo(ctx, d) {
   </div>`);
   acts(ctx.el, {
     ...commonActs,
+    revmore: (t) => { revOpen = !revOpen; t.setAttribute('aria-expanded', String(revOpen)); ctx.el.querySelector('#rev-extra').classList.toggle('hide', !revOpen); },
     seen: async (t) => {
       const ids = Object.fromEntries(t.dataset.kinds.split(',').map((k) => [k, d.attention[k]]));
       t.remove();
